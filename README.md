@@ -26,6 +26,53 @@ endpoints. Neither stage creates a client VM, VPN/ExpressRoute, peering,
 firewall, NAT, enterprise DNS forwarding, diagnostics platform or complete
 monitoring/SRE solution.
 
+## Resources created by each template
+
+The lists below cover resources declared by the templates, including child
+resources. Bicep modules also create nested ARM deployment records. Both stages
+use existing resource groups; neither creates a resource group.
+
+### Stage 1: Prerequisites (`bicep/prerequisites.bicep`)
+
+| Resource | Creation or reuse behavior |
+|---|---|
+| Virtual network | Creates one VNet, or reuses the VNet selected by the existing-VNet inputs. |
+| Agent and private-endpoint subnets | Creates or reconciles two named subnets in the selected VNet, preserving supported existing subnet settings in reuse mode. |
+| Route table and default route | Creates a route table containing a `0.0.0.0/0` route to an existing firewall only when `firewallPrivateIp` is supplied; attaches it to the agent subnet. Does not create the firewall. |
+| Azure AI Search service | Creates one service unless `aiSearchResourceId` selects an existing service. |
+| Azure Storage account | Creates one StorageV2 account unless `azureStorageAccountResourceId` selects an existing account. Infrastructure encryption defaults to enabled for new accounts. |
+| Azure Cosmos DB account | Creates one account for NoSQL unless `azureCosmosDBAccountResourceId` selects an existing account. |
+| Private DNS zones | Creates or reuses three data-service zones: `privatelink.search.windows.net`, `privatelink.blob.<storageSuffix>` and `privatelink.documents.azure.com`. With `includeAiDnsZones = true`, also handles `privatelink.services.ai.azure.com`, `privatelink.openai.azure.com` and `privatelink.cognitiveservices.azure.com`. |
+| Private DNS zone VNet links | Creates or updates one link per selected zone to the selected VNet, including links in reused zones. Autoregistration is disabled. Preserve exact existing link names on reruns. |
+
+Stage 1 does **not** create private endpoints, a Foundry account, a project,
+a model deployment, project connections, a capability host or role assignments.
+Supplying existing data-service IDs references those services without modifying
+their configuration.
+
+### Stage 2: Foundry (`bicep/main.bicep`)
+
+| Resource | Creation or reuse behavior |
+|---|---|
+| VNet, two subnets and optional firewall route table | Uses the same shared network modules as Stage 1. Normally reuses the Stage 1 VNet and reconciles its named subnets. Can create the network when existing-VNet inputs are omitted. |
+| Search, Storage and Cosmos DB | Normally references the three Stage 1 services through their resource IDs. Creates any service whose existing-resource ID is omitted, using the shared Stage 1 data-service module. |
+| Foundry account | Creates one `Microsoft.CognitiveServices/accounts` resource of kind `AIServices`, with a system-assigned managed identity. |
+| Model deployment | Creates one model deployment under the Foundry account, using the selected model, version, SKU and capacity. |
+| Private endpoints | Creates four endpoints in the private-endpoint subnet: Foundry (`account`), Search (`searchService`), Storage Blob (`blob`) and Cosmos DB for NoSQL (`Sql`). Azure also provisions their network interfaces. |
+| Private DNS zones and VNet links | Creates or reuses the six zones listed above and manages their VNet links. Reuse Stage 1 zone IDs and exact link names. |
+| Private endpoint DNS zone groups | Creates four child zone groups, one per endpoint. The Foundry group references its three AI zones; the other groups each reference their service's zone. |
+| Foundry project | Creates one project under the account, with its own system-assigned managed identity. |
+| Project connections | Creates three AAD-authenticated connections: Search, Storage and Cosmos DB. |
+| Project capability host | Creates one project-scoped capability host configured to use the three project connections. Its name is supplied through `projectCapHost`. |
+| Azure role assignments | Grants the project identity Storage Blob Data Contributor, Cosmos DB Operator, Search Index Data Contributor and Search Service Contributor on the respective accounts/services. Adds a conditional Storage Blob Data Owner assignment for workspace-specific agent containers after capability-host creation. |
+| Cosmos DB data-plane role assignment | Grants the project identity Cosmos DB Built-in Data Contributor scoped to the `enterprise_memory` database after capability-host creation. |
+
+System-assigned identities belong to their parent resources; no standalone
+user-assigned managed identity is declared. The templates do not explicitly
+declare Blob containers, Cosmos databases/containers or Search indexes as ARM
+resources; service-managed provisioning and runtime data creation are separate
+from this infrastructure inventory.
+
 ## Network and scope
 
 Both entry points target an existing resource group. New data services, Foundry
