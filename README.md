@@ -175,11 +175,22 @@ authentication remains disabled and project connections use AAD.
 | `searchSkuName`, `searchReplicaCount`, `searchPartitionCount` | `standard`, 3, 1 |
 | `searchDisableLocalAuth`, `searchSemanticSearch` | `true`, `disabled`; semantic choices: `disabled`, `free`, `standard` |
 | `storageSkuName`, `storageAllowSharedKeyAccess`, `storageNetworkAclBypass` | `Standard_ZRS`, `false`, `None` |
+| `storageRequireInfrastructureEncryption` | `true`; creation-only infrastructure encryption for new storage accounts |
 | `cosmosZoneRedundant`, `cosmosDisableLocalAuth` | `false`, `true` |
 | `cosmosBackupIntervalInMinutes`, `cosmosBackupRetentionInHours`, `cosmosBackupStorageRedundancy` | 240, 24, `Geo` |
 
 Explicit key-auth or trusted-service exceptions are configurable for policy
 alignment, not recommended defaults; require separate security approval.
+Both stages enable Storage infrastructure encryption by default through
+`storageRequireInfrastructureEncryption`. In the portal, leave **Storage Require
+Infrastructure Encryption** set to `true` when policy requires double encryption.
+This setting cannot change after account creation. For accounts originally
+created without it, retain `false` on reruns that manage the account, or supply
+`azureStorageAccountResourceId` to reference the account without modifying it.
+Reusing an account does not make it policy-compliant: if infrastructure encryption
+is required but absent, plan a separately approved new account and data migration.
+Keep this creation setting consistent between stages when they manage the same
+account. See [Storage infrastructure encryption](https://learn.microsoft.com/azure/storage/common/infrastructure-encryption-enable).
 Semantic ranker, redundancy and SKU support must be checked in the selected
 region. The pinned Search API accepts partitions 1/2/3/4/6/12; basic is limited
 to one partition and up to three replicas. Cosmos retention must cover at least

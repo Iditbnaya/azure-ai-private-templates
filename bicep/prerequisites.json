@@ -6,7 +6,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.44.1.10279",
-      "templateHash": "14931639424117579823"
+      "templateHash": "16507581263262629711"
     }
   },
   "functions": [
@@ -383,6 +383,13 @@
         "Standard_GZRS",
         "Standard_RAGZRS"
       ]
+    },
+    "storageRequireInfrastructureEncryption": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Enable infrastructure encryption for new storage accounts. This setting cannot change after creation; retain the original value on reruns. Existing accounts supplied by resource ID are not modified."
+      }
     },
     "storageAllowSharedKeyAccess": {
       "type": "bool",
@@ -1994,6 +2001,9 @@
               "name": "[parameters('storageSkuName')]"
             }
           },
+          "storageRequireInfrastructureEncryption": {
+            "value": "[parameters('storageRequireInfrastructureEncryption')]"
+          },
           "storageAllowSharedKeyAccess": {
             "value": "[parameters('storageAllowSharedKeyAccess')]"
           },
@@ -2027,7 +2037,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.44.1.10279",
-              "templateHash": "12121480983374270379"
+              "templateHash": "3185113768214596201"
             }
           },
           "functions": [
@@ -2240,6 +2250,13 @@
                 "standard"
               ]
             },
+            "storageRequireInfrastructureEncryption": {
+              "type": "bool",
+              "defaultValue": true,
+              "metadata": {
+                "description": "Creation-only infrastructure encryption setting. Preserve the original value on reruns; reused storage accounts are not modified."
+              }
+            },
             "storageAllowSharedKeyAccess": {
               "type": "bool",
               "defaultValue": false
@@ -2448,6 +2465,10 @@
                 "supportsHttpsTrafficOnly": true,
                 "allowBlobPublicAccess": false,
                 "publicNetworkAccess": "Disabled",
+                "encryption": {
+                  "keySource": "Microsoft.Storage",
+                  "requireInfrastructureEncryption": "[parameters('storageRequireInfrastructureEncryption')]"
+                },
                 "networkAcls": {
                   "bypass": "[parameters('storageNetworkAclBypass')]",
                   "defaultAction": "Deny",

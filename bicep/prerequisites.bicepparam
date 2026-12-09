@@ -20,6 +20,7 @@ param searchPartitionCount = 1
 param searchDisableLocalAuth = true
 param searchSemanticSearch = 'disabled'
 param storageSkuName = 'Standard_ZRS'
+param storageRequireInfrastructureEncryption = true
 param storageAllowSharedKeyAccess = false
 param storageNetworkAclBypass = 'None'
 // Enable only after confirming regional availability.

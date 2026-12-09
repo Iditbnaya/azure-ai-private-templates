@@ -289,6 +289,33 @@ class TemplateTests(unittest.TestCase):
                 self.assertNotIn("condition", link)
                 self.assertFalse(link["properties"]["registrationEnabled"])
 
+    def test_storage_infrastructure_encryption_wiring(self):
+        parameter = "storageRequireInfrastructureEncryption"
+        expression = f"[parameters('{parameter}')]"
+        for stage, module in (("prerequisites", "data"), ("main", "aiDependencies")):
+            with self.subTest(stage=stage):
+                template = self.templates[stage]
+                self.assertTrue(template["parameters"][parameter]["defaultValue"])
+                deployment = template["resources"][module]
+                self.assertEqual(deployment["properties"]["parameters"][parameter]["value"], expression)
+                data = nested_template(template, module)
+                self.assertTrue(data["parameters"][parameter]["defaultValue"])
+                encryption = data["resources"]["storage"]["properties"]["encryption"]
+                self.assertEqual(encryption["keySource"], "Microsoft.Storage")
+                self.assertEqual(encryption["requireInfrastructureEncryption"], expression)
+
+    def test_storage_infrastructure_encryption_values(self):
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                snapshot = self.snapshot(f"param storageRequireInfrastructureEncryption = {str(enabled).lower()}")
+                storage = next(
+                    r for r in snapshot["predictedResources"]
+                    if r["type"] == "Microsoft.Storage/storageAccounts"
+                )
+                self.assertEqual(storage["properties"]["encryption"]["requireInfrastructureEncryption"], enabled)
+                self.assertEqual(storage["properties"]["publicNetworkAccess"], "Disabled")
+                self.assertFalse(storage["properties"]["allowSharedKeyAccess"])
+
     def test_examples_compile(self):
         examples = (p for p in BICEP.glob("*.bicepparam") if not p.name.endswith(".local.bicepparam"))
         for path in sorted(examples):

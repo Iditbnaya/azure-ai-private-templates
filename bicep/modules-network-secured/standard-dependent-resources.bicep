@@ -33,6 +33,8 @@ param tags object = {}
 param searchDisableLocalAuth bool = privateDefaults
 @allowed(['disabled', 'free', 'standard'])
 param searchSemanticSearch string = 'disabled'
+@description('Creation-only infrastructure encryption setting. Preserve the original value on reruns; reused storage accounts are not modified.')
+param storageRequireInfrastructureEncryption bool = true
 param storageAllowSharedKeyAccess bool = false
 @allowed([
   'None'
@@ -181,6 +183,10 @@ resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = if (!azureStor
     supportsHttpsTrafficOnly: true
     allowBlobPublicAccess: false
     publicNetworkAccess: 'Disabled'
+    encryption: {
+      keySource: 'Microsoft.Storage'
+      requireInfrastructureEncryption: storageRequireInfrastructureEncryption
+    }
     networkAcls: {
       bypass: storageNetworkAclBypass
       defaultAction: 'Deny'

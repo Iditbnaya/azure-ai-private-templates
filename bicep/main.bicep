@@ -189,6 +189,8 @@ param searchSemanticSearch string = 'disabled'
 @description('Storage redundancy SKU. Verify regional support; geo-replication alone is not an application DR plan.')
 @allowed(['Standard_LRS', 'Standard_ZRS', 'Standard_GRS', 'Standard_RAGRS', 'Standard_GZRS', 'Standard_RAGZRS'])
 param storageSkuName string = 'Standard_ZRS'
+@description('Enable infrastructure encryption for new storage accounts. This setting cannot change after creation; retain the original value on reruns. Existing accounts supplied by resource ID are not modified.')
+param storageRequireInfrastructureEncryption bool = true
 param storageAllowSharedKeyAccess bool = false
 @allowed([
   'None'
@@ -329,6 +331,7 @@ module aiDependencies 'modules-network-secured/standard-dependent-resources.bice
     searchDisableLocalAuth: searchDisableLocalAuth
     searchSemanticSearch: searchSemanticSearch
     sku: { name: storageSkuName }
+    storageRequireInfrastructureEncryption: storageRequireInfrastructureEncryption
     cosmosZoneRedundant: cosmosZoneRedundant
     storageAllowSharedKeyAccess: storageAllowSharedKeyAccess
     storageNetworkAclBypass: storageNetworkAclBypass

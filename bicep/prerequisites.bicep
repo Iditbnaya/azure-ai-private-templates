@@ -87,6 +87,8 @@ param searchDisableLocalAuth bool = true
 param searchSemanticSearch string = 'disabled'
 @allowed(['Standard_LRS', 'Standard_ZRS', 'Standard_GRS', 'Standard_RAGRS', 'Standard_GZRS', 'Standard_RAGZRS'])
 param storageSkuName string = 'Standard_ZRS'
+@description('Enable infrastructure encryption for new storage accounts. This setting cannot change after creation; retain the original value on reruns. Existing accounts supplied by resource ID are not modified.')
+param storageRequireInfrastructureEncryption bool = true
 param storageAllowSharedKeyAccess bool = false
 @allowed([
   'None'
@@ -193,6 +195,7 @@ module data 'modules-network-secured/standard-dependent-resources.bicep' = {
     searchDisableLocalAuth: searchDisableLocalAuth
     searchSemanticSearch: searchSemanticSearch
     sku: { name: storageSkuName }
+    storageRequireInfrastructureEncryption: storageRequireInfrastructureEncryption
     storageAllowSharedKeyAccess: storageAllowSharedKeyAccess
     storageNetworkAclBypass: storageNetworkAclBypass
     cosmosZoneRedundant: cosmosZoneRedundant

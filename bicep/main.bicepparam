@@ -40,6 +40,7 @@ param firewallPrivateIp = ''
 param searchDisableLocalAuth = true
 param searchSemanticSearch = 'disabled'
 param storageAllowSharedKeyAccess = false
+param storageRequireInfrastructureEncryption = true
 param storageNetworkAclBypass = 'None'
 param cosmosDisableLocalAuth = true
 param cosmosBackupIntervalInMinutes = 240
