@@ -1,0 +1,259 @@
+# Private Function App and Key Vault
+
+This independent, resource-group-scoped template does not change the existing
+two-stage Foundry deployment or its output contract. It prepares infrastructure
+only, not application code. No Function source was available for inspection.
+Runtime compatibility, bindings, sizing, regional capacity, policy and actual
+private connectivity therefore require acceptance before production use.
+
+## Resources and parameters
+
+Deploy `main.bicep`, or its generated `azuredeploy.json`. All environment choices
+are required parameters: region, names, tags, OS, language/runtime, Premium SKU,
+minimum/maximum instances, zone redundancy, network IDs, storage design,
+authentication and routing. There are no production sizing/runtime defaults.
+`main.prod.bicepparam` contains **illustrations, not approved PROD values**.
+Choose supported versions and sizes for the actual application; Python is
+rejected on Windows. This is Elastic Premium only, not Flex, Consumption,
+containers or an application migration. An existing hosting plan is not reused.
+
+| Resource | Behavior |
+|---|---|
+| Elastic Premium plan and Function App | New plan/app, system-assigned identity, HTTPS/TLS 1.2, public network access disabled. |
+| Host/content storage | New StorageV2 account or approved existing account, with an explicitly named SMB content share. Existing account settings are never changed. |
+| Key Vault | New RBAC-enabled vault; public access disabled, no network bypass, soft delete and purge protection enabled. No secrets are created. |
+| Private endpoints | Six: Function `sites`, vault `vault`, and storage `blob`, `file`, `queue`, `table`. All four storage endpoints are provisioned so this generic template can support the common host/binding services; review their cost. |
+| Private DNS zone groups | Optional associations to the six existing zones supplied by full ARM ID. Does not create zones or VNet links. |
+| Role assignments | Host Blob Data Owner and Table Data Contributor; optional Queue Data Contributor/Storage Account Contributor; optional Key Vault Secrets User. No unrelated downstream-service roles. |
+| Application Insights | Optionally references an existing workspace-based resource. Does not create or alter Insights, Log Analytics, AMPLS, monitoring endpoints or monitoring DNS. |
+
+`additionalStorageRoles` must match the application: queue triggers and Durable
+Functions using this account need Queue Data Contributor; blob triggers also
+need Storage Account Contributor. Base Table Data Contributor supports host
+diagnostic events. Binding extensions must support identity-based connections;
+configure their connection setting names in the application deployment.
+
+## Existing hub-and-spoke prerequisites
+
+Supply separate full subnet IDs for outbound integration and inbound private
+endpoints. The integration VNet must be in the app region and its subnet must
+already delegate to `Microsoft.Web/serverFarms`. Do not reuse the Foundry agent
+subnet delegated to `Microsoft.App/environments`. Size the integration subnet
+for approved maximum scale and platform upgrades; review `/26` or larger with
+the platform team rather than assuming any free subnet is suitable.
+
+The endpoint RG must already exist in the **endpoint VNet subscription**;
+`privateEndpointResourceGroupName` selects that RG. Endpoint location is read
+from the VNet, not assumed to be the app location. Reused storage is accessed in
+the subscription and RG parsed from its full ID. Existing central zones can
+have their own subscription/RG IDs; these scopes are not replaced with the app
+scope. Cross-subscription operations must be in the same supported tenant and
+require explicit permissions and provider registrations at each scope.
+Register the required `Microsoft.Web`, `Microsoft.Storage`, `Microsoft.KeyVault`
+and `Microsoft.Network` providers in their target subscriptions, plus
+`Microsoft.Insights` when referencing monitoring. The network subscription also
+needs the registrations required by cross-subscription App Service integration.
+The deployment identity needs subnet join, endpoint creation/approval, optional
+central-zone association, resource creation and role-assignment permissions;
+Contributor alone does not grant role-assignment writes.
+
+No shared VNet, subnet, peering, NSG, route table, firewall, vWAN, DNS zone,
+VNet link or AMPLS is created or reconfigured. Platform prerequisites include
+subnet delegation/free addresses, supported PE policies, peering/routing,
+return paths, endpoint approvals and working hub DNS forwarding/resolution.
+The DNS zone's RG location does not make private DNS regional.
+
+Supply existing zone IDs for:
+
+- `privatelink.azurewebsites.net`
+- `privatelink.vaultcore.azure.net`
+- `privatelink.blob.<storageSuffix>`
+- `privatelink.file.<storageSuffix>`
+- `privatelink.queue.<storageSuffix>`
+- `privatelink.table.<storageSuffix>`
+
+The Function and vault zone names target Azure public cloud. Storage suffixes
+come from `environment().suffixes.storage`. Do not use these examples unchanged
+for another cloud. A DNS zone is not a resource inside a VNet: the hub must
+already have the appropriate links/resolver/forwarding path. Hub links do not
+automatically give peered spokes DNS resolution.
+
+`createPrivateDnsZoneGroups = true` creates endpoint child associations and
+therefore permits Azure to maintain records in those central zones. Obtain
+platform approval and zone permissions first. The Function `sites` zone group
+provides app and SCM records in `privatelink.azurewebsites.net`; verify both.
+With `false`, the platform team must provide the records or zone groups.
+`manualPrivateEndpointApproval = true` sends requests instead of assuming
+permission for automatic target approval.
+
+## Private storage and deployment ordering
+
+New storage disables public access and anonymous blobs, requires HTTPS/TLS 1.2,
+and uses the explicitly selected infrastructure-encryption policy. Encryption
+cannot be toggled after creation. Existing storage must already be StorageV2,
+disable public/anonymous access, require HTTPS/TLS 1.2, permit shared keys for
+Azure Files, and satisfy the requested infrastructure-encryption requirement.
+The template rejects noncompliant existing storage; it does not repair it.
+Use dedicated PROD storage or obtain owner approval for its share, endpoints
+and scoped role assignments. Preserve the same names and IDs on reruns.
+The content-share quota is limited to 5 TiB in this baseline; larger-share
+enablement/replication compatibility is not changed on existing accounts.
+
+`AzureWebJobsStorage__*` uses system-assigned identity, not an account key.
+The Premium Azure Files content mount still uses
+`WEBSITE_CONTENTAZUREFILECONNECTIONSTRING` and `WEBSITE_CONTENTSHARE`.
+Shared-key access is intentionally enabled for this mount. The connection
+string is built from ARM `listKeys()` inside the app module, not supplied in a
+parameter file or exposed as an output. The deployment identity needs
+`listKeys/action` on reused storage. Treat app settings as sensitive.
+
+This template does not put the content connection behind a Key Vault reference:
+system-identity/secret access would not be ready during initial content-share
+validation. It does not introduce a user-assigned identity, bypass validation,
+or remove Azure Files as a workaround. A Key Vault-backed content-secret
+bootstrap is a separate architecture change requiring explicit approval.
+Application secrets may use supported Key Vault references after the system
+identity, role assignment, private vault path and secrets are ready; refresh
+references and verify resolution before code rollout. No secret values are
+read locally or written by this template.
+
+Use the preparation pass when DNS/approvals are platform-managed:
+
+1. Review/approve a what-if with `deployFunctionApp = false`; this prepares
+   storage, its content share, vault and their five private endpoints. Function
+   outputs are intentionally empty because no app was requested in this pass.
+2. Obtain endpoint approvals and verify private storage/vault DNS and network
+   reachability from the integration network. Complete platform-managed zone
+   groups/records before continuing.
+3. Review another what-if with `deployFunctionApp = true`. Storage/vault
+   endpoint modules finish before app creation. Then the system identity gets
+   its roles and the Function endpoint is provisioned. Finish its approval/DNS.
+4. Wait for RBAC propagation and verify host startup before deploying code.
+   Initial host authorization failures can occur until system-identity roles
+   propagate. A successful ARM deployment is not proof of a healthy host.
+
+Do not treat `deployFunctionApp = false` as rollback after creating the app:
+Incremental deployments retain previously deployed resources. A condition does
+not delete or disable an existing resource.
+
+`routeAllOutboundTraffic = true` sets `outboundVnetRouting.allTraffic`, covering
+application and configuration egress. With `false`, content-share routing
+remains enabled explicitly; this does **not** mean no internet access.
+The supported `contentShareTraffic` property replaces the legacy
+`vnetContentShareEnabled` flag. No validation-skip settings are used.
+Platform NSGs/firewalls must allow required HTTPS and SMB 445 to private storage,
+DNS to approved resolvers, plus approved authentication, telemetry and runtime
+destinations. An all-traffic flag creates neither routes nor internet egress.
+
+## Authentication, monitoring and code deployment
+
+Entra authentication is enforced: unauthenticated callers get HTTP 401.
+Supply the API registration client ID, tenant ID, accepted audiences and
+approved **caller client/application IDs**, not principal/object IDs.
+No app registration or client secret is created. Configure token acquisition,
+consent/app roles and application authorization for the actual callers.
+The issuer is tenant-specific Entra v2.0; configure the API registration and
+callers to request compatible v2 access tokens for the selected audience.
+Private Endpoint alone is not authentication. Function-level keys/authLevel
+and Easy Auth are separate layers; agree the application behavior explicitly.
+
+FTP and both SCM/FTP basic publishing credentials are disabled. Use an approved
+Entra-authenticated publishing method with a private-network-connected runner.
+The runner must resolve/reach the app and SCM private hostnames, and storage or
+Key Vault data endpoints if its publishing/secret workflow uses them. It also
+needs approved Entra and ARM access. Public hosted runners are not assumed to
+have this connectivity. Build/zip/package conventions depend on the missing
+app source; no application package, remote build, triggers or `host.json` are
+invented here. Add application-specific settings with code/config deployment,
+preserving all infrastructure-owned settings.
+
+When providing `existingApplicationInsightsResourceId`, the resource must
+already be workspace-based, disable public query/ingestion, and use the approved
+central AMPLS path. The app receives its connection string internally. The
+platform team must confirm the associated workspace, AMPLS scoped resources,
+DNS and access modes. No competing monitoring PE is deployed.
+Application telemetry is not Diagnostic Settings. Diagnostic categories,
+destinations, retention, alert thresholds and action groups were not approved;
+those remain separate monitoring prerequisites, not guessed alert resources.
+Discover supported categories with `az monitor diagnostic-settings categories
+list --resource <resource-id>` before preparing separately approved settings.
+
+## Local checks and authorized Azure checks
+
+From the repository root:
+
+```powershell
+az bicep lint --file .\infra\main.bicep
+az bicep build --file .\infra\main.bicep --stdout > $null
+az bicep build-params --file .\infra\main.prod.bicepparam --stdout > $null
+python -m unittest discover -s .\tests -p test_function_infra.py -v
+az bicep build --file .\infra\main.bicep --outfile .\infra\azuredeploy.json
+```
+
+Keep the `.bicepparam` copy beside the source. Before entering real values:
+
+```powershell
+Copy-Item .\infra\main.prod.bicepparam .\infra\main.local.bicepparam
+git check-ignore .\infra\main.local.bicepparam
+```
+
+Stop if the file is not ignored. Never commit actual environment IDs, endpoint
+values, deployment evidence or secrets to this public repository.
+Only after explicit approval, using reviewed variables and a private file:
+
+```powershell
+az deployment group validate --subscription $subscription --resource-group $resourceGroup --template-file .\infra\main.bicep --parameters .\infra\main.local.bicepparam
+az deployment group what-if --subscription $subscription --resource-group $resourceGroup --template-file .\infra\main.bicep --parameters .\infra\main.local.bicepparam
+```
+
+Deployment itself requires a separately approved what-if, explicit target
+scope and Incremental mode. Stop on unexpected shared-resource changes,
+deletes/replacements, network changes or any public/key-auth enablement beyond
+the explicitly approved Azure Files shared-key requirement. No Azure operations
+are authorized by these instructions.
+
+## Acceptance and rollback
+
+Verify from actual private clients and the publishing runner:
+
+- Endpoint connections are approved; app and SCM hostnames resolve to their PE,
+  and storage/vault hostnames resolve through the hub to the intended PEs.
+- HTTPS app/SCM and storage/vault access work privately; unauthorized callers
+  and public-network requests fail. Approved Entra tokens pass authorization.
+- Content mount, host startup, restart and code publishing work without public
+  access, publishing passwords or validation-skip flags.
+- Each real trigger/binding and Durable workflow, if present, works with its
+  approved identity roles; test scale-out to approved capacity and zone behavior.
+- Application telemetry arrives in the intended Insights/workspace via AMPLS.
+  Verify separately approved diagnostics and alerts independently.
+
+Use last-known-good code/configuration for application rollback. For an
+infrastructure rollback, review a what-if of the previous approved template and
+the same names/IDs; never switch public access on automatically. Retain storage
+data, file shares and vault secrets. Vault purge protection deliberately blocks
+early permanent deletion. Any cleanup requires separate ownership/dependency
+review and approval; never delete shared hub resources.
+
+Local compilation does not validate resource availability, RBAC propagation,
+platform DNS, actual storage content validation or runtime acceptance.
+The generated ARM file must be regenerated after source changes.
+
+## Sources and API compatibility
+
+This adapts the structure of Microsoft's private Functions/Storage quickstart,
+not any DEV export, while removing its VNet/DNS creation and public defaults.
+Pinned stable API versions are Web/Network `2025-03-01`, Storage `2025-06-01`,
+Vault `2025-05-01`, Insights `2020-02-02` and Authorization `2022-04-01`.
+These supported versions are pinned for compatibility with the available
+Bicep type bundle rather than selecting newer 2026 schemas blindly.
+`outboundVnetRouting.allTraffic` and `contentShareTraffic` are included in the
+selected Web schema and checked by local compilation.
+
+- [Microsoft private Functions/Storage example](https://github.com/Azure/azure-quickstart-templates/tree/master/quickstarts/microsoft.web/function-app-private-endpoints-storage-private-endpoints)
+- [Secured Functions storage](https://learn.microsoft.com/azure/azure-functions/configure-networking-how-to)
+- [Functions connections and identity roles](https://learn.microsoft.com/azure/azure-functions/manage-connections)
+- [Outbound application/configuration routing](https://learn.microsoft.com/azure/app-service/configure-vnet-integration-routing)
+- [App Service private endpoints and SCM DNS](https://learn.microsoft.com/azure/app-service/overview-private-endpoint)
+- [Functions zone redundancy](https://learn.microsoft.com/azure/azure-functions/functions-zone-redundancy)
+- [Web sites schema](https://learn.microsoft.com/azure/templates/microsoft.web/2025-03-01/sites)
+- [Entra authentication schema](https://learn.microsoft.com/azure/templates/microsoft.web/sites/config-authsettingsv2)

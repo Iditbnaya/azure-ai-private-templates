@@ -33,3 +33,5 @@ obj/
 source-arm-templates/
 *.local.bicepparam
 *.local.parameters.json
+infra/*.local.bicepparam
+infra/*.local.parameters.json

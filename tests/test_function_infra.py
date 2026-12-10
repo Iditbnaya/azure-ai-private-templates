@@ -1,0 +1,171 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from test_templates import nested_template, parameter_value, run_bicep, template_resources
+
+
+ROOT = Path(__file__).resolve().parents[1]
+INFRA = ROOT / "infra"
+
+
+def resource(template, resource_type):
+    return next(r for r in template_resources(template) if r["type"] == resource_type)
+
+
+def all_resources(template):
+    for item in template_resources(template):
+        yield item
+        child = item.get("properties", {}).get("template")
+        if child:
+            yield from all_resources(child)
+
+
+class FunctionInfrastructureTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        result = run_bicep("build", INFRA / "main.bicep", "--stdout")
+        if result.returncode:
+            raise AssertionError(result.stderr)
+        cls.template = json.loads(result.stdout)
+        cls.app = nested_template(cls.template, "functionApp")
+        cls.storage = nested_template(cls.template, "storage")
+        cls.vault = nested_template(cls.template, "vault")
+        cls.endpoint = nested_template(cls.template, "functionEndpoint")
+
+    def test_existing_hub_resources_are_not_modified(self):
+        prohibited = {
+            "Microsoft.Network/virtualNetworks",
+            "Microsoft.Network/virtualNetworks/subnets",
+            "Microsoft.Network/privateDnsZones",
+            "Microsoft.Network/privateDnsZones/virtualNetworkLinks",
+            "Microsoft.Network/routeTables",
+            "Microsoft.Network/networkSecurityGroups",
+            "Microsoft.Insights/privateLinkScopes",
+            "Microsoft.Insights/components",
+            "Microsoft.OperationalInsights/workspaces",
+        }
+        for item in all_resources(self.template):
+            if not item.get("existing", False):
+                self.assertNotIn(item["type"], prohibited)
+
+    def test_public_access_and_publishing_cannot_be_enabled_by_parameters(self):
+        for template, kind in (
+            (self.app, "Microsoft.Web/sites"),
+            (self.storage, "Microsoft.Storage/storageAccounts"),
+            (self.vault, "Microsoft.KeyVault/vaults"),
+        ):
+            with self.subTest(kind=kind):
+                self.assertEqual(resource(template, kind)["properties"]["publicNetworkAccess"], "Disabled")
+        app = resource(self.app, "Microsoft.Web/sites")
+        self.assertTrue(app["properties"]["httpsOnly"])
+        self.assertEqual(app["identity"]["type"], "SystemAssigned")
+        config = app["properties"]["siteConfig"]
+        self.assertEqual(config["ftpsState"], "Disabled")
+        self.assertEqual(config["minTlsVersion"], "1.2")
+        self.assertEqual(config["scmMinTlsVersion"], "1.2")
+        policies = [r for r in template_resources(self.app) if r["type"].endswith("/basicPublishingCredentialsPolicies")]
+        self.assertEqual(len(policies), 2)
+        self.assertTrue(all(r["properties"]["allow"] is False for r in policies))
+        auth = resource(self.app, "Microsoft.Web/sites/config")["properties"]
+        self.assertTrue(auth["platform"]["enabled"])
+        self.assertTrue(auth["globalValidation"]["requireAuthentication"])
+        self.assertEqual(auth["globalValidation"]["unauthenticatedClientAction"], "Return401")
+        allowed = auth["identityProviders"]["azureActiveDirectory"]["validation"]
+        self.assertEqual(allowed["allowedAudiences"], "[parameters('allowedAudiences')]")
+        self.assertEqual(allowed["defaultAuthorizationPolicy"]["allowedApplications"], "[parameters('allowedCallerApplicationIds')]")
+
+    def test_private_storage_content_and_routing(self):
+        app = resource(self.app, "Microsoft.Web/sites")["properties"]
+        self.assertEqual(app["outboundVnetRouting"], {
+            "allTraffic": "[parameters('routeAllOutboundTraffic')]",
+            "contentShareTraffic": True,
+        })
+        settings = json.dumps(app["siteConfig"]["appSettings"])
+        for setting in (
+            "AzureWebJobsStorage__credential", "managedidentity",
+            "AzureWebJobsStorage__blobServiceUri", "AzureWebJobsStorage__queueServiceUri",
+            "AzureWebJobsStorage__tableServiceUri", "WEBSITE_CONTENTSHARE",
+            "WEBSITE_CONTENTAZUREFILECONNECTIONSTRING",
+        ):
+            self.assertIn(setting, settings)
+        self.assertNotIn("WEBSITE_SKIP_CONTENTSHARE_VALIDATION", settings)
+        account = resource(self.storage, "Microsoft.Storage/storageAccounts")
+        self.assertEqual(account["condition"], "[not(parameters('useExisting'))]")
+        self.assertTrue(account["properties"]["allowSharedKeyAccess"])
+        self.assertFalse(account["properties"]["allowBlobPublicAccess"])
+        share = resource(self.storage, "Microsoft.Storage/storageAccounts/fileServices/shares")
+        self.assertIn("fail(", share["properties"]["enabledProtocols"])
+        self.assertIn("Microsoft.Storage/storageAccounts", json.dumps(share["dependsOn"]))
+        roles = nested_template(self.template, "storageRoles")
+        self.assertIn("Storage Blob Data Owner", json.dumps(roles))
+        self.assertIn("Storage Table Data Contributor", json.dumps(roles))
+        # Account keys are confined to app configuration, not deployment outputs.
+        for item in (self.template, self.app, self.storage):
+            for output in item.get("outputs", {}).values():
+                self.assertNotIn("listKeys", json.dumps(output))
+                self.assertNotIn("ConnectionString", json.dumps(output))
+
+    def test_cross_subscription_endpoints_and_dns_ownership(self):
+        for name in ("storageEndpoints", "vaultEndpoint", "functionEndpoint"):
+            module = self.template["resources"][name]
+            self.assertEqual(module["subscriptionId"], "[variables('endpointParts')[2]]")
+            self.assertEqual(module["resourceGroup"], "[parameters('privateEndpointResourceGroupName')]")
+            self.assertEqual(module["properties"]["parameters"]["createDnsZoneGroup"]["value"], "[parameters('createPrivateDnsZoneGroups')]")
+        storage = self.template["resources"]["storage"]
+        self.assertEqual(storage["subscriptionId"], "[variables('storageSubscription')]")
+        self.assertEqual(storage["resourceGroup"], "[variables('storageResourceGroup')]")
+        endpoint = resource(self.endpoint, "Microsoft.Network/privateEndpoints")
+        self.assertIn("manualApproval", endpoint["properties"]["manualPrivateLinkServiceConnections"])
+        dns_group = resource(self.endpoint, "Microsoft.Network/privateEndpoints/privateDnsZoneGroups")
+        self.assertEqual(dns_group["condition"], "[parameters('createDnsZoneGroup')]")
+
+    def test_preparation_pass_and_private_storage_order(self):
+        for name in ("functionApp", "functionEndpoint", "storageRoles"):
+            self.assertEqual(self.template["resources"][name]["condition"], "[parameters('deployFunctionApp')]")
+        dependencies = self.template["resources"]["functionApp"]["dependsOn"]
+        self.assertIn("storageEndpoints", dependencies)
+        self.assertIn("vaultEndpoint", dependencies)
+        self.assertIn("functionApp", self.template["resources"]["storageRoles"]["dependsOn"])
+        self.assertNotIn("condition", self.template["resources"]["storage"])
+        # Environment/architecture choices must be explicit, not guessed defaults.
+        for parameter in self.template["parameters"].values():
+            self.assertNotIn("defaultValue", parameter)
+
+    def test_subnet_and_dns_id_validation(self):
+        vnet = "/subscriptions/<networkSub>/resourceGroups/<networkRg>/providers/Microsoft.Network/virtualNetworks/hub"
+        zone = "/subscriptions/<dnsSub>/resourceGroups/<dnsRg>/providers/Microsoft.Network/privateDnsZones/privatelink.azurewebsites.net"
+        cases = (
+            (f"subnetId('{vnet}/subnets/functions')", f"{vnet}/subnets/functions"),
+            (f"zoneId('{zone}', 'privatelink.azurewebsites.net')", zone),
+            ("subnetId('')", None),
+            (f"subnetId('{vnet}')", None),
+            (f"subnetId('{vnet}/subnets/')", None),
+            (f"zoneId('{zone}', 'privatelink.vaultcore.azure.net')", None),
+        )
+        with tempfile.TemporaryDirectory(prefix=".test-", dir=INFRA) as folder:
+            path = Path(folder) / "case.bicepparam"
+            for expression, expected in cases:
+                with self.subTest(expression=expression):
+                    path.write_text(
+                        "using none\n"
+                        "import { subnetId, zoneId } from '../modules/input-validation.bicep'\n"
+                        f"param result = {expression}\n",
+                        encoding="utf-8",
+                    )
+                    result = run_bicep("build-params", path, "--stdout")
+                    if expected is None:
+                        self.assertNotEqual(result.returncode, 0)
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(parameter_value(result), expected)
+
+    def test_parameter_example_and_generated_artifact(self):
+        result = run_bicep("build-params", INFRA / "main.prod.bicepparam", "--stdout")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.template, json.loads((INFRA / "azuredeploy.json").read_text(encoding="utf-8")))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,1608 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "languageVersion": "2.0",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.44.1.10279",
+      "templateHash": "17679489194139557012"
+    }
+  },
+  "functions": [
+    {
+      "namespace": "__bicep",
+      "members": {
+        "checkedResourceId": {
+          "parameters": [
+            {
+              "type": "string",
+              "name": "id"
+            },
+            {
+              "type": "string",
+              "name": "resourceType"
+            }
+          ],
+          "output": {
+            "type": "string",
+            "value": "[if(or(empty(parameters('id')), _1.validIdParts(split(parameters('id'), '/'), parameters('resourceType'))), parameters('id'), fail(format('Expected a full resource-group-scoped ARM ID for {0}.', parameters('resourceType'))))]"
+          },
+          "metadata": {
+            "__bicep_imported_from!": {
+              "sourceTemplate": "../bicep/modules-network-secured/deployment-functions.bicep"
+            }
+          }
+        },
+        "checkedResourceName": {
+          "parameters": [
+            {
+              "type": "string",
+              "name": "value"
+            },
+            {
+              "type": "string",
+              "name": "parameterName"
+            }
+          ],
+          "output": {
+            "type": "string",
+            "value": "[if(and(not(empty(trim(parameters('value')))), equals(parameters('value'), trim(parameters('value')))), parameters('value'), fail(format('{0} requires an explicit resource name without surrounding whitespace.', parameters('parameterName'))))]"
+          },
+          "metadata": {
+            "__bicep_imported_from!": {
+              "sourceTemplate": "../bicep/modules-network-secured/deployment-functions.bicep"
+            }
+          }
+        },
+        "checkedStorageName": {
+          "parameters": [
+            {
+              "type": "string",
+              "name": "value"
+            }
+          ],
+          "output": {
+            "type": "string",
+            "value": "[if(_1.nameCharactersMatch(parameters('value'), 3, 24, 'abcdefghijklmnopqrstuvwxyz0123456789'), parameters('value'), fail('azureStorageName must be 3-24 lowercase letters or digits, without hyphens, underscores or spaces. Example: staidev123.'))]"
+          },
+          "metadata": {
+            "__bicep_imported_from!": {
+              "sourceTemplate": "../bicep/modules-network-secured/deployment-functions.bicep"
+            }
+          }
+        },
+        "subnetId": {
+          "parameters": [
+            {
+              "type": "string",
+              "name": "value"
+            }
+          ],
+          "output": {
+            "type": "string",
+            "value": "[if(equals(length(split(parameters('value'), '/')), 11), if(and(and(not(empty(__bicep.checkedResourceId(join(take(split(parameters('value'), '/'), 9), '/'), 'Microsoft.Network/virtualNetworks'))), equals(toLower(split(parameters('value'), '/')[9]), 'subnets')), not(empty(split(parameters('value'), '/')[10]))), parameters('value'), fail('Supply a full existing VNet subnet ARM ID.')), fail('Supply a full existing VNet subnet ARM ID.'))]"
+          },
+          "metadata": {
+            "__bicep_imported_from!": {
+              "sourceTemplate": "modules/input-validation.bicep"
+            }
+          }
+        },
+        "zoneId": {
+          "parameters": [
+            {
+              "type": "string",
+              "name": "value"
+            },
+            {
+              "type": "string",
+              "name": "zoneName"
+            }
+          ],
+          "output": {
+            "type": "string",
+            "value": "[if(and(not(empty(__bicep.checkedResourceId(parameters('value'), 'Microsoft.Network/privateDnsZones'))), equals(toLower(last(split(parameters('value'), '/'))), toLower(parameters('zoneName')))), parameters('value'), fail(format('Supply the existing private DNS zone ARM ID for {0}.', parameters('zoneName'))))]"
+          },
+          "metadata": {
+            "__bicep_imported_from!": {
+              "sourceTemplate": "modules/input-validation.bicep"
+            }
+          }
+        }
+      }
+    },
+    {
+      "namespace": "_1",
+      "members": {
+        "nameCharactersMatch": {
+          "parameters": [
+            {
+              "type": "string",
+              "name": "value"
+            },
+            {
+              "type": "int",
+              "name": "minimum"
+            },
+            {
+              "type": "int",
+              "name": "maximum"
+            },
+            {
+              "type": "string",
+              "name": "characters"
+            }
+          ],
+          "output": {
+            "type": "bool",
+            "value": "[if(and(greaterOrEquals(length(parameters('value')), parameters('minimum')), lessOrEquals(length(parameters('value')), parameters('maximum'))), empty(filter(range(0, length(parameters('value'))), lambda('i', not(contains(parameters('characters'), substring(parameters('value'), lambdaVariables('i'), 1)))))), false())]"
+          },
+          "metadata": {
+            "__bicep_imported_from!": {
+              "sourceTemplate": "../bicep/modules-network-secured/deployment-functions.bicep"
+            }
+          }
+        },
+        "validIdParts": {
+          "parameters": [
+            {
+              "type": "array",
+              "name": "parts"
+            },
+            {
+              "type": "string",
+              "name": "resourceType"
+            }
+          ],
+          "output": {
+            "type": "bool",
+            "value": "[if(equals(length(parameters('parts')), 9), and(and(and(and(and(and(and(equals(parameters('parts')[0], ''), equals(toLower(parameters('parts')[1]), 'subscriptions')), not(empty(parameters('parts')[2]))), equals(toLower(parameters('parts')[3]), 'resourcegroups')), not(empty(parameters('parts')[4]))), equals(toLower(parameters('parts')[5]), 'providers')), equals(toLower(format('{0}/{1}', parameters('parts')[6], parameters('parts')[7])), toLower(parameters('resourceType')))), not(empty(parameters('parts')[8]))), false())]"
+          },
+          "metadata": {
+            "__bicep_imported_from!": {
+              "sourceTemplate": "../bicep/modules-network-secured/deployment-functions.bicep"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "parameters": {
+    "location": {
+      "type": "string",
+      "minLength": 1,
+      "metadata": {
+        "description": "Approved app, plan, vault and new storage region. Must match the existing integration VNet region."
+      }
+    },
+    "functionAppName": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 60
+    },
+    "hostingPlanName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "operatingSystem": {
+      "type": "string",
+      "allowedValues": [
+        "Windows",
+        "Linux"
+      ]
+    },
+    "workerRuntime": {
+      "type": "string",
+      "allowedValues": [
+        "dotnet-isolated",
+        "node",
+        "python",
+        "java",
+        "powershell"
+      ]
+    },
+    "runtimeVersion": {
+      "type": "string",
+      "minLength": 1,
+      "metadata": {
+        "description": "Approved supported runtime version, such as a Node major or .NET major.minor. No app source was provided; verify OS/runtime compatibility before deployment."
+      }
+    },
+    "hostingPlanSku": {
+      "type": "string",
+      "allowedValues": [
+        "EP1",
+        "EP2",
+        "EP3"
+      ]
+    },
+    "minimumInstances": {
+      "type": "int",
+      "minValue": 1
+    },
+    "maximumInstances": {
+      "type": "int",
+      "minValue": 1
+    },
+    "zoneRedundant": {
+      "type": "bool"
+    },
+    "tags": {
+      "type": "object"
+    },
+    "integrationSubnetResourceId": {
+      "type": "string",
+      "minLength": 1,
+      "metadata": {
+        "description": "Full existing subnet ID, delegated to Microsoft.Web/serverFarms. This template does not modify the subnet."
+      }
+    },
+    "privateEndpointSubnetResourceId": {
+      "type": "string",
+      "minLength": 1,
+      "metadata": {
+        "description": "Full separate existing subnet ID for private endpoints, in the hub or approved spoke."
+      }
+    },
+    "privateEndpointResourceGroupName": {
+      "type": "string",
+      "minLength": 1,
+      "metadata": {
+        "description": "Existing RG for endpoints, in the endpoint VNet subscription. May differ from the application RG."
+      }
+    },
+    "routeAllOutboundTraffic": {
+      "type": "bool",
+      "metadata": {
+        "description": "True routes application AND configuration egress through VNet integration. False still routes private content-share traffic through the VNet. No UDR/firewall is created."
+      }
+    },
+    "createPrivateDnsZoneGroups": {
+      "type": "bool",
+      "metadata": {
+        "description": "True attaches endpoint DNS zone groups to existing central zones (updates their records). False leaves DNS record/zone-group provisioning to the platform team before app creation."
+      }
+    },
+    "manualPrivateEndpointApproval": {
+      "type": "bool",
+      "metadata": {
+        "description": "Use manual private-link requests where target approval belongs to another team. Complete approval in the preparation pass before creating the app."
+      }
+    },
+    "deployFunctionApp": {
+      "type": "bool",
+      "metadata": {
+        "description": "False performs storage/vault/network preparation only. Use this first when platform-managed DNS or endpoint approvals must be completed before the Function App can mount private storage."
+      }
+    },
+    "privateDnsZoneResourceIds": {
+      "type": "object",
+      "properties": {
+        "functionApp": {
+          "type": "string"
+        },
+        "keyVault": {
+          "type": "string"
+        },
+        "blob": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "queue": {
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        }
+      }
+    },
+    "privateEndpointNames": {
+      "type": "object",
+      "properties": {
+        "functionApp": {
+          "type": "string"
+        },
+        "keyVault": {
+          "type": "string"
+        },
+        "blob": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "queue": {
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        }
+      }
+    },
+    "existingStorageAccountResourceId": {
+      "type": "string",
+      "metadata": {
+        "description": "Full existing approved dedicated Functions storage ID, or empty to create a new account. Existing account configuration is not changed."
+      }
+    },
+    "storageAccountName": {
+      "type": "string",
+      "metadata": {
+        "description": "Explicit new account name; ignored when an existing storage ID is supplied."
+      }
+    },
+    "storageSkuName": {
+      "type": "string",
+      "allowedValues": [
+        "Standard_LRS",
+        "Standard_ZRS",
+        "Standard_GRS",
+        "Standard_RAGRS",
+        "Standard_GZRS",
+        "Standard_RAGZRS"
+      ]
+    },
+    "storageRequireInfrastructureEncryption": {
+      "type": "bool",
+      "metadata": {
+        "description": "Creation-only setting for new storage; when true also requires reused storage to have infrastructure encryption already enabled."
+      }
+    },
+    "contentShareName": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 63
+    },
+    "contentShareQuotaGiB": {
+      "type": "int",
+      "minValue": 1,
+      "maxValue": 5120
+    },
+    "additionalStorageRoles": {
+      "type": "array",
+      "allowedValues": [
+        "Storage Queue Data Contributor",
+        "Storage Account Contributor"
+      ],
+      "metadata": {
+        "description": "Optional additional roles for the actual bindings. Queue triggers/Durable need Queue Data Contributor; Blob triggers also need Storage Account Contributor. Base host roles are always assigned."
+      }
+    },
+    "keyVaultName": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 24
+    },
+    "keyVaultSkuName": {
+      "type": "string",
+      "allowedValues": [
+        "standard",
+        "premium"
+      ]
+    },
+    "keyVaultSoftDeleteRetentionDays": {
+      "type": "int",
+      "minValue": 7,
+      "maxValue": 90
+    },
+    "grantKeyVaultSecretsUser": {
+      "type": "bool",
+      "metadata": {
+        "description": "Grant the Function system identity Key Vault Secrets User. No secrets are provisioned by this template."
+      }
+    },
+    "authenticationTenantId": {
+      "type": "string",
+      "minLength": 36,
+      "maxLength": 36
+    },
+    "authenticationClientId": {
+      "type": "string",
+      "minLength": 36,
+      "maxLength": 36
+    },
+    "allowedAudiences": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minLength": 1
+    },
+    "allowedCallerApplicationIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minLength": 1,
+      "metadata": {
+        "description": "Nonempty approved caller application/client IDs, including managed identity client IDs where appropriate. Not principal/object IDs."
+      }
+    },
+    "existingApplicationInsightsResourceId": {
+      "type": "string",
+      "metadata": {
+        "description": "Existing workspace-based Application Insights ARM ID, or empty for no app telemetry configuration. Central AMPLS/private ingestion is a platform prerequisite, not created here."
+      }
+    }
+  },
+  "variables": {
+    "integrationId": "[__bicep.subnetId(parameters('integrationSubnetResourceId'))]",
+    "endpointSubnetId": "[__bicep.subnetId(parameters('privateEndpointSubnetResourceId'))]",
+    "integrationParts": "[split(variables('integrationId'), '/')]",
+    "endpointParts": "[split(variables('endpointSubnetId'), '/')]",
+    "existingStorageId": "[__bicep.checkedResourceId(parameters('existingStorageAccountResourceId'), 'Microsoft.Storage/storageAccounts')]",
+    "storageParts": "[split(variables('existingStorageId'), '/')]",
+    "storageSubscription": "[if(empty(variables('existingStorageId')), subscription().subscriptionId, variables('storageParts')[2])]",
+    "storageResourceGroup": "[if(empty(variables('existingStorageId')), resourceGroup().name, variables('storageParts')[4])]",
+    "storageName": "[if(empty(variables('existingStorageId')), __bicep.checkedStorageName(parameters('storageAccountName')), variables('storageParts')[8])]",
+    "storageServices": [
+      "blob",
+      "file",
+      "queue",
+      "table"
+    ],
+    "storageSuffix": "[environment().suffixes.storage]",
+    "deploymentSuffix": "[uniqueString(resourceGroup().id, parameters('functionAppName'))]",
+    "endpointNames": "[if(equals(length(union(map(items(parameters('privateEndpointNames')), lambda('endpoint', toLower(lambdaVariables('endpoint').value))), createArray())), 6), parameters('privateEndpointNames'), fail('All six private endpoint names must be distinct.'))]",
+    "zones": {
+      "functionApp": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').functionApp, 'privatelink.azurewebsites.net')]",
+      "keyVault": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').keyVault, 'privatelink.vaultcore.azure.net')]",
+      "blob": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').blob, format('privatelink.blob.{0}', variables('storageSuffix')))]",
+      "file": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').file, format('privatelink.file.{0}', variables('storageSuffix')))]",
+      "queue": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').queue, format('privatelink.queue.{0}', variables('storageSuffix')))]",
+      "table": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').table, format('privatelink.table.{0}', variables('storageSuffix')))]"
+    }
+  },
+  "resources": {
+    "integrationVnet": {
+      "existing": true,
+      "type": "Microsoft.Network/virtualNetworks",
+      "apiVersion": "2025-03-01",
+      "subscriptionId": "[variables('integrationParts')[2]]",
+      "resourceGroup": "[variables('integrationParts')[4]]",
+      "name": "[variables('integrationParts')[8]]"
+    },
+    "integrationSubnet": {
+      "existing": true,
+      "type": "Microsoft.Network/virtualNetworks/subnets",
+      "apiVersion": "2025-03-01",
+      "subscriptionId": "[variables('integrationParts')[2]]",
+      "resourceGroup": "[variables('integrationParts')[4]]",
+      "name": "[format('{0}/{1}', variables('integrationParts')[8], variables('integrationParts')[10])]"
+    },
+    "endpointVnet": {
+      "existing": true,
+      "type": "Microsoft.Network/virtualNetworks",
+      "apiVersion": "2025-03-01",
+      "subscriptionId": "[variables('endpointParts')[2]]",
+      "resourceGroup": "[variables('endpointParts')[4]]",
+      "name": "[variables('endpointParts')[8]]"
+    },
+    "storage": {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "[format('function-storage-{0}', variables('deploymentSuffix'))]",
+      "subscriptionId": "[variables('storageSubscription')]",
+      "resourceGroup": "[variables('storageResourceGroup')]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "name": {
+            "value": "[variables('storageName')]"
+          },
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "useExisting": {
+            "value": "[not(empty(variables('existingStorageId')))]"
+          },
+          "skuName": {
+            "value": "[parameters('storageSkuName')]"
+          },
+          "requireInfrastructureEncryption": {
+            "value": "[parameters('storageRequireInfrastructureEncryption')]"
+          },
+          "contentShareName": {
+            "value": "[__bicep.checkedResourceName(parameters('contentShareName'), 'contentShareName')]"
+          },
+          "contentShareQuotaGiB": {
+            "value": "[parameters('contentShareQuotaGiB')]"
+          },
+          "tags": {
+            "value": "[parameters('tags')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.44.1.10279",
+              "templateHash": "3851196789755716773"
+            }
+          },
+          "parameters": {
+            "name": {
+              "type": "string"
+            },
+            "location": {
+              "type": "string"
+            },
+            "useExisting": {
+              "type": "bool"
+            },
+            "skuName": {
+              "type": "string"
+            },
+            "requireInfrastructureEncryption": {
+              "type": "bool"
+            },
+            "contentShareName": {
+              "type": "string"
+            },
+            "contentShareQuotaGiB": {
+              "type": "int"
+            },
+            "tags": {
+              "type": "object"
+            }
+          },
+          "resources": [
+            {
+              "condition": "[not(parameters('useExisting'))]",
+              "type": "Microsoft.Storage/storageAccounts",
+              "apiVersion": "2025-06-01",
+              "name": "[parameters('name')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "kind": "StorageV2",
+              "sku": {
+                "name": "[parameters('skuName')]"
+              },
+              "properties": {
+                "publicNetworkAccess": "Disabled",
+                "allowBlobPublicAccess": false,
+                "supportsHttpsTrafficOnly": true,
+                "minimumTlsVersion": "TLS1_2",
+                "allowSharedKeyAccess": true,
+                "defaultToOAuthAuthentication": true,
+                "encryption": {
+                  "keySource": "Microsoft.Storage",
+                  "requireInfrastructureEncryption": "[parameters('requireInfrastructureEncryption')]"
+                },
+                "networkAcls": {
+                  "bypass": "None",
+                  "defaultAction": "Deny",
+                  "ipRules": [],
+                  "virtualNetworkRules": []
+                }
+              }
+            },
+            {
+              "type": "Microsoft.Storage/storageAccounts/fileServices/shares",
+              "apiVersion": "2025-06-01",
+              "name": "[format('{0}/default/{1}', parameters('name'), parameters('contentShareName'))]",
+              "properties": {
+                "enabledProtocols": "[if(if(not(parameters('useExisting')), true(), and(and(and(and(and(and(equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01', 'full').kind, 'StorageV2'), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').publicNetworkAccess, 'Disabled')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowBlobPublicAccess, false())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').supportsHttpsTrafficOnly, true())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').minimumTlsVersion, 'TLS1_2')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowSharedKeyAccess, true())), or(not(parameters('requireInfrastructureEncryption')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').encryption.requireInfrastructureEncryption, true())))), 'SMB', fail('Existing storage does not meet the required private Functions storage policy. No account configuration is changed.'))]",
+                "shareQuota": "[parameters('contentShareQuotaGiB')]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Storage/storageAccounts', parameters('name'))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "resourceId": {
+              "type": "string",
+              "value": "[if(if(not(parameters('useExisting')), true(), and(and(and(and(and(and(equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01', 'full').kind, 'StorageV2'), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').publicNetworkAccess, 'Disabled')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowBlobPublicAccess, false())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').supportsHttpsTrafficOnly, true())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').minimumTlsVersion, 'TLS1_2')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowSharedKeyAccess, true())), or(not(parameters('requireInfrastructureEncryption')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').encryption.requireInfrastructureEncryption, true())))), resourceId('Microsoft.Storage/storageAccounts', parameters('name')), fail('Existing storage must be StorageV2, private-only, deny anonymous blobs, require HTTPS/TLS 1.2, allow shared keys for Azure Files, and meet the requested infrastructure-encryption policy. The template does not harden existing accounts.'))]"
+            },
+            "accountName": {
+              "type": "string",
+              "value": "[parameters('name')]"
+            },
+            "contentShareId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Storage/storageAccounts/fileServices/shares', split(format('{0}/default/{1}', parameters('name'), parameters('contentShareName')), '/')[0], split(format('{0}/default/{1}', parameters('name'), parameters('contentShareName')), '/')[1], split(format('{0}/default/{1}', parameters('name'), parameters('contentShareName')), '/')[2])]"
+            }
+          }
+        }
+      }
+    },
+    "storageEndpoints": {
+      "copy": {
+        "name": "storageEndpoints",
+        "count": "[length(variables('storageServices'))]"
+      },
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "[format('function-storage-pe-{0}-{1}', variables('storageServices')[copyIndex()], variables('deploymentSuffix'))]",
+      "subscriptionId": "[variables('endpointParts')[2]]",
+      "resourceGroup": "[parameters('privateEndpointResourceGroupName')]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "name": {
+            "value": "[__bicep.checkedResourceName(variables('endpointNames')[variables('storageServices')[copyIndex()]], format('privateEndpointNames.{0}', variables('storageServices')[copyIndex()]))]"
+          },
+          "location": {
+            "value": "[reference('endpointVnet', '2025-03-01', 'full').location]"
+          },
+          "subnetResourceId": {
+            "value": "[variables('endpointSubnetId')]"
+          },
+          "targetResourceId": {
+            "value": "[reference('storage').outputs.resourceId.value]"
+          },
+          "groupId": {
+            "value": "[variables('storageServices')[copyIndex()]]"
+          },
+          "privateDnsZoneResourceId": {
+            "value": "[variables('zones')[variables('storageServices')[copyIndex()]]]"
+          },
+          "createDnsZoneGroup": {
+            "value": "[parameters('createPrivateDnsZoneGroups')]"
+          },
+          "manualApproval": {
+            "value": "[parameters('manualPrivateEndpointApproval')]"
+          },
+          "tags": {
+            "value": "[parameters('tags')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.44.1.10279",
+              "templateHash": "3783403880704987394"
+            }
+          },
+          "parameters": {
+            "name": {
+              "type": "string"
+            },
+            "location": {
+              "type": "string"
+            },
+            "subnetResourceId": {
+              "type": "string"
+            },
+            "targetResourceId": {
+              "type": "string"
+            },
+            "groupId": {
+              "type": "string"
+            },
+            "privateDnsZoneResourceId": {
+              "type": "string"
+            },
+            "createDnsZoneGroup": {
+              "type": "bool"
+            },
+            "manualApproval": {
+              "type": "bool"
+            },
+            "tags": {
+              "type": "object"
+            }
+          },
+          "variables": {
+            "connection": {
+              "name": "[parameters('name')]",
+              "properties": {
+                "privateLinkServiceId": "[parameters('targetResourceId')]",
+                "groupIds": [
+                  "[parameters('groupId')]"
+                ],
+                "requestMessage": "Approve the private Functions infrastructure connection."
+              }
+            }
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Network/privateEndpoints",
+              "apiVersion": "2025-03-01",
+              "name": "[parameters('name')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "subnet": {
+                  "id": "[parameters('subnetResourceId')]"
+                },
+                "privateLinkServiceConnections": "[if(parameters('manualApproval'), createArray(), createArray(variables('connection')))]",
+                "manualPrivateLinkServiceConnections": "[if(parameters('manualApproval'), createArray(variables('connection')), createArray())]"
+              }
+            },
+            {
+              "condition": "[parameters('createDnsZoneGroup')]",
+              "type": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+              "apiVersion": "2025-03-01",
+              "name": "[format('{0}/{1}', parameters('name'), 'default')]",
+              "properties": {
+                "privateDnsZoneConfigs": [
+                  {
+                    "name": "[parameters('groupId')]",
+                    "properties": {
+                      "privateDnsZoneId": "[parameters('privateDnsZoneResourceId')]"
+                    }
+                  }
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/privateEndpoints', parameters('name'))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "resourceId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Network/privateEndpoints', parameters('name'))]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "endpointVnet",
+        "storage"
+      ]
+    },
+    "vault": {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "[format('function-key-vault-{0}', variables('deploymentSuffix'))]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "name": {
+            "value": "[__bicep.checkedResourceName(parameters('keyVaultName'), 'keyVaultName')]"
+          },
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "skuName": {
+            "value": "[parameters('keyVaultSkuName')]"
+          },
+          "softDeleteRetentionDays": {
+            "value": "[parameters('keyVaultSoftDeleteRetentionDays')]"
+          },
+          "tags": {
+            "value": "[parameters('tags')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.44.1.10279",
+              "templateHash": "6314542189005422096"
+            }
+          },
+          "parameters": {
+            "name": {
+              "type": "string"
+            },
+            "location": {
+              "type": "string"
+            },
+            "skuName": {
+              "type": "string"
+            },
+            "softDeleteRetentionDays": {
+              "type": "int"
+            },
+            "tags": {
+              "type": "object"
+            }
+          },
+          "resources": [
+            {
+              "type": "Microsoft.KeyVault/vaults",
+              "apiVersion": "2025-05-01",
+              "name": "[parameters('name')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "tenantId": "[tenant().tenantId]",
+                "sku": {
+                  "family": "A",
+                  "name": "[parameters('skuName')]"
+                },
+                "enableRbacAuthorization": true,
+                "enableSoftDelete": true,
+                "enablePurgeProtection": true,
+                "softDeleteRetentionInDays": "[parameters('softDeleteRetentionDays')]",
+                "publicNetworkAccess": "Disabled",
+                "networkAcls": {
+                  "bypass": "None",
+                  "defaultAction": "Deny",
+                  "ipRules": [],
+                  "virtualNetworkRules": []
+                }
+              }
+            }
+          ],
+          "outputs": {
+            "resourceId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.KeyVault/vaults', parameters('name'))]"
+            },
+            "vaultUri": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.KeyVault/vaults', parameters('name')), '2025-05-01').vaultUri]"
+            }
+          }
+        }
+      }
+    },
+    "vaultEndpoint": {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "[format('function-vault-pe-{0}', variables('deploymentSuffix'))]",
+      "subscriptionId": "[variables('endpointParts')[2]]",
+      "resourceGroup": "[parameters('privateEndpointResourceGroupName')]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "name": {
+            "value": "[__bicep.checkedResourceName(variables('endpointNames').keyVault, 'privateEndpointNames.keyVault')]"
+          },
+          "location": {
+            "value": "[reference('endpointVnet', '2025-03-01', 'full').location]"
+          },
+          "subnetResourceId": {
+            "value": "[variables('endpointSubnetId')]"
+          },
+          "targetResourceId": {
+            "value": "[reference('vault').outputs.resourceId.value]"
+          },
+          "groupId": {
+            "value": "vault"
+          },
+          "privateDnsZoneResourceId": {
+            "value": "[variables('zones').keyVault]"
+          },
+          "createDnsZoneGroup": {
+            "value": "[parameters('createPrivateDnsZoneGroups')]"
+          },
+          "manualApproval": {
+            "value": "[parameters('manualPrivateEndpointApproval')]"
+          },
+          "tags": {
+            "value": "[parameters('tags')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.44.1.10279",
+              "templateHash": "3783403880704987394"
+            }
+          },
+          "parameters": {
+            "name": {
+              "type": "string"
+            },
+            "location": {
+              "type": "string"
+            },
+            "subnetResourceId": {
+              "type": "string"
+            },
+            "targetResourceId": {
+              "type": "string"
+            },
+            "groupId": {
+              "type": "string"
+            },
+            "privateDnsZoneResourceId": {
+              "type": "string"
+            },
+            "createDnsZoneGroup": {
+              "type": "bool"
+            },
+            "manualApproval": {
+              "type": "bool"
+            },
+            "tags": {
+              "type": "object"
+            }
+          },
+          "variables": {
+            "connection": {
+              "name": "[parameters('name')]",
+              "properties": {
+                "privateLinkServiceId": "[parameters('targetResourceId')]",
+                "groupIds": [
+                  "[parameters('groupId')]"
+                ],
+                "requestMessage": "Approve the private Functions infrastructure connection."
+              }
+            }
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Network/privateEndpoints",
+              "apiVersion": "2025-03-01",
+              "name": "[parameters('name')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "subnet": {
+                  "id": "[parameters('subnetResourceId')]"
+                },
+                "privateLinkServiceConnections": "[if(parameters('manualApproval'), createArray(), createArray(variables('connection')))]",
+                "manualPrivateLinkServiceConnections": "[if(parameters('manualApproval'), createArray(variables('connection')), createArray())]"
+              }
+            },
+            {
+              "condition": "[parameters('createDnsZoneGroup')]",
+              "type": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+              "apiVersion": "2025-03-01",
+              "name": "[format('{0}/{1}', parameters('name'), 'default')]",
+              "properties": {
+                "privateDnsZoneConfigs": [
+                  {
+                    "name": "[parameters('groupId')]",
+                    "properties": {
+                      "privateDnsZoneId": "[parameters('privateDnsZoneResourceId')]"
+                    }
+                  }
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/privateEndpoints', parameters('name'))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "resourceId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Network/privateEndpoints', parameters('name'))]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "endpointVnet",
+        "vault"
+      ]
+    },
+    "functionApp": {
+      "condition": "[parameters('deployFunctionApp')]",
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "[format('private-function-app-{0}', variables('deploymentSuffix'))]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "name": {
+            "value": "[__bicep.checkedResourceName(parameters('functionAppName'), 'functionAppName')]"
+          },
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "planName": {
+            "value": "[__bicep.checkedResourceName(parameters('hostingPlanName'), 'hostingPlanName')]"
+          },
+          "planSkuName": {
+            "value": "[parameters('hostingPlanSku')]"
+          },
+          "operatingSystem": {
+            "value": "[parameters('operatingSystem')]"
+          },
+          "workerRuntime": {
+            "value": "[parameters('workerRuntime')]"
+          },
+          "runtimeVersion": {
+            "value": "[parameters('runtimeVersion')]"
+          },
+          "minimumInstances": {
+            "value": "[parameters('minimumInstances')]"
+          },
+          "maximumInstances": {
+            "value": "[parameters('maximumInstances')]"
+          },
+          "zoneRedundant": {
+            "value": "[parameters('zoneRedundant')]"
+          },
+          "integrationSubnetResourceId": "[if(and(and(not(equals(toLower(variables('integrationId')), toLower(variables('endpointSubnetId')))), equals(toLower(reference('integrationVnet', '2025-03-01', 'full').location), toLower(parameters('location')))), contains(map(coalesce(reference('integrationSubnet').delegations, createArray()), lambda('delegation', lambdaVariables('delegation').properties.serviceName)), 'Microsoft.Web/serverFarms')), createObject('value', variables('integrationId')), createObject('value', fail('Use distinct integration/PE subnets. The integration VNet must match the app region and the integration subnet must already delegate to Microsoft.Web/serverFarms.')))]",
+          "routeAllOutboundTraffic": {
+            "value": "[parameters('routeAllOutboundTraffic')]"
+          },
+          "storageAccountResourceId": {
+            "value": "[reference('storage').outputs.resourceId.value]"
+          },
+          "contentShareName": {
+            "value": "[parameters('contentShareName')]"
+          },
+          "authenticationTenantId": {
+            "value": "[parameters('authenticationTenantId')]"
+          },
+          "authenticationClientId": {
+            "value": "[parameters('authenticationClientId')]"
+          },
+          "allowedAudiences": {
+            "value": "[parameters('allowedAudiences')]"
+          },
+          "allowedCallerApplicationIds": {
+            "value": "[parameters('allowedCallerApplicationIds')]"
+          },
+          "existingApplicationInsightsResourceId": {
+            "value": "[__bicep.checkedResourceId(parameters('existingApplicationInsightsResourceId'), 'Microsoft.Insights/components')]"
+          },
+          "tags": {
+            "value": "[parameters('tags')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.44.1.10279",
+              "templateHash": "2913524528715014835"
+            }
+          },
+          "parameters": {
+            "name": {
+              "type": "string"
+            },
+            "location": {
+              "type": "string"
+            },
+            "planName": {
+              "type": "string"
+            },
+            "planSkuName": {
+              "type": "string"
+            },
+            "operatingSystem": {
+              "type": "string"
+            },
+            "workerRuntime": {
+              "type": "string"
+            },
+            "runtimeVersion": {
+              "type": "string"
+            },
+            "minimumInstances": {
+              "type": "int"
+            },
+            "maximumInstances": {
+              "type": "int"
+            },
+            "zoneRedundant": {
+              "type": "bool"
+            },
+            "integrationSubnetResourceId": {
+              "type": "string"
+            },
+            "routeAllOutboundTraffic": {
+              "type": "bool"
+            },
+            "storageAccountResourceId": {
+              "type": "string"
+            },
+            "contentShareName": {
+              "type": "string"
+            },
+            "authenticationTenantId": {
+              "type": "string"
+            },
+            "authenticationClientId": {
+              "type": "string"
+            },
+            "allowedAudiences": {
+              "type": "array"
+            },
+            "allowedCallerApplicationIds": {
+              "type": "array"
+            },
+            "existingApplicationInsightsResourceId": {
+              "type": "string"
+            },
+            "tags": {
+              "type": "object"
+            }
+          },
+          "variables": {
+            "storageParts": "[split(parameters('storageAccountResourceId'), '/')]",
+            "insightsParts": "[split(parameters('existingApplicationInsightsResourceId'), '/')]",
+            "linux": "[equals(parameters('operatingSystem'), 'Linux')]",
+            "compatibleRuntime": "[or(variables('linux'), not(equals(parameters('workerRuntime'), 'python')))]",
+            "approvedScale": "[and(greaterOrEquals(parameters('maximumInstances'), parameters('minimumInstances')), or(not(parameters('zoneRedundant')), greaterOrEquals(parameters('minimumInstances'), 2)))]"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Web/serverfarms",
+              "apiVersion": "2025-03-01",
+              "name": "[parameters('planName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "kind": "elastic",
+              "sku": {
+                "name": "[parameters('planSkuName')]",
+                "tier": "ElasticPremium",
+                "capacity": "[if(variables('approvedScale'), parameters('minimumInstances'), fail('Maximum instances must cover minimum instances; zone redundancy requires at least two minimum instances. Verify regional capacity and zone support.'))]"
+              },
+              "properties": {
+                "reserved": "[variables('linux')]",
+                "maximumElasticWorkerCount": "[parameters('maximumInstances')]",
+                "zoneRedundant": "[parameters('zoneRedundant')]"
+              }
+            },
+            {
+              "type": "Microsoft.Web/sites",
+              "apiVersion": "2025-03-01",
+              "name": "[parameters('name')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "kind": "[if(variables('compatibleRuntime'), if(variables('linux'), 'functionapp,linux', 'functionapp'), fail('Python Functions require Linux. Choose an approved compatible OS/runtime pair.'))]",
+              "identity": {
+                "type": "SystemAssigned"
+              },
+              "properties": {
+                "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', parameters('planName'))]",
+                "virtualNetworkSubnetId": "[parameters('integrationSubnetResourceId')]",
+                "publicNetworkAccess": "Disabled",
+                "httpsOnly": true,
+                "clientAffinityEnabled": false,
+                "outboundVnetRouting": {
+                  "allTraffic": "[parameters('routeAllOutboundTraffic')]",
+                  "contentShareTraffic": true
+                },
+                "siteConfig": {
+                  "minTlsVersion": "1.2",
+                  "scmMinTlsVersion": "1.2",
+                  "ftpsState": "Disabled",
+                  "remoteDebuggingEnabled": false,
+                  "use32BitWorkerProcess": false,
+                  "functionsRuntimeScaleMonitoringEnabled": true,
+                  "minimumElasticInstanceCount": "[parameters('minimumInstances')]",
+                  "functionAppScaleLimit": "[parameters('maximumInstances')]",
+                  "linuxFxVersion": "[if(variables('linux'), format('{0}|{1}', toUpper(parameters('workerRuntime')), parameters('runtimeVersion')), null())]",
+                  "netFrameworkVersion": "[if(and(not(variables('linux')), equals(parameters('workerRuntime'), 'dotnet-isolated')), format('v{0}', parameters('runtimeVersion')), null())]",
+                  "javaVersion": "[if(and(not(variables('linux')), equals(parameters('workerRuntime'), 'java')), parameters('runtimeVersion'), null())]",
+                  "appSettings": "[concat(createArray(createObject('name', 'FUNCTIONS_EXTENSION_VERSION', 'value', '~4'), createObject('name', 'FUNCTIONS_WORKER_RUNTIME', 'value', parameters('workerRuntime')), createObject('name', 'AzureWebJobsStorage__credential', 'value', 'managedidentity'), createObject('name', 'AzureWebJobsStorage__blobServiceUri', 'value', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('storageParts')[2], variables('storageParts')[4]), 'Microsoft.Storage/storageAccounts', variables('storageParts')[8]), '2025-06-01').primaryEndpoints.blob), createObject('name', 'AzureWebJobsStorage__queueServiceUri', 'value', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('storageParts')[2], variables('storageParts')[4]), 'Microsoft.Storage/storageAccounts', variables('storageParts')[8]), '2025-06-01').primaryEndpoints.queue), createObject('name', 'AzureWebJobsStorage__tableServiceUri', 'value', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('storageParts')[2], variables('storageParts')[4]), 'Microsoft.Storage/storageAccounts', variables('storageParts')[8]), '2025-06-01').primaryEndpoints.table), createObject('name', 'WEBSITE_CONTENTSHARE', 'value', parameters('contentShareName')), createObject('name', 'WEBSITE_CONTENTAZUREFILECONNECTIONSTRING', 'value', format('DefaultEndpointsProtocol=https;AccountName={0};AccountKey={1};EndpointSuffix={2}', variables('storageParts')[8], listKeys(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('storageParts')[2], variables('storageParts')[4]), 'Microsoft.Storage/storageAccounts', variables('storageParts')[8]), '2025-06-01').keys[0].value, environment().suffixes.storage))), if(and(not(variables('linux')), equals(parameters('workerRuntime'), 'node')), createArray(createObject('name', 'WEBSITE_NODE_DEFAULT_VERSION', 'value', format('~{0}', parameters('runtimeVersion')))), createArray()), if(equals(parameters('workerRuntime'), 'powershell'), createArray(createObject('name', 'FUNCTIONS_WORKER_RUNTIME_VERSION', 'value', format('~{0}', parameters('runtimeVersion')))), createArray()), if(not(empty(parameters('existingApplicationInsightsResourceId'))), createArray(createObject('name', 'APPLICATIONINSIGHTS_CONNECTION_STRING', 'value', if(and(and(not(empty(reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('insightsParts')[2], variables('insightsParts')[4]), 'Microsoft.Insights/components', variables('insightsParts')[8]), '2020-02-02').WorkspaceResourceId)), equals(reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('insightsParts')[2], variables('insightsParts')[4]), 'Microsoft.Insights/components', variables('insightsParts')[8]), '2020-02-02').publicNetworkAccessForIngestion, 'Disabled')), equals(reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('insightsParts')[2], variables('insightsParts')[4]), 'Microsoft.Insights/components', variables('insightsParts')[8]), '2020-02-02').publicNetworkAccessForQuery, 'Disabled')), reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('insightsParts')[2], variables('insightsParts')[4]), 'Microsoft.Insights/components', variables('insightsParts')[8]), '2020-02-02').ConnectionString, fail('Existing Application Insights must be workspace-based with public ingestion/query disabled and a working central AMPLS private path.')))), createArray()))]"
+                }
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Web/serverfarms', parameters('planName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Web/sites/basicPublishingCredentialsPolicies",
+              "apiVersion": "2025-03-01",
+              "name": "[format('{0}/{1}', parameters('name'), 'scm')]",
+              "properties": {
+                "allow": false
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Web/sites', parameters('name'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Web/sites/basicPublishingCredentialsPolicies",
+              "apiVersion": "2025-03-01",
+              "name": "[format('{0}/{1}', parameters('name'), 'ftp')]",
+              "properties": {
+                "allow": false
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Web/sites', parameters('name'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Web/sites/config",
+              "apiVersion": "2025-03-01",
+              "name": "[format('{0}/{1}', parameters('name'), 'authsettingsV2')]",
+              "properties": {
+                "platform": {
+                  "enabled": true,
+                  "runtimeVersion": "~1"
+                },
+                "globalValidation": {
+                  "requireAuthentication": true,
+                  "unauthenticatedClientAction": "Return401"
+                },
+                "identityProviders": {
+                  "azureActiveDirectory": {
+                    "enabled": true,
+                    "registration": {
+                      "clientId": "[parameters('authenticationClientId')]",
+                      "openIdIssuer": "[format('{0}{1}/v2.0', environment().authentication.loginEndpoint, parameters('authenticationTenantId'))]"
+                    },
+                    "validation": {
+                      "allowedAudiences": "[parameters('allowedAudiences')]",
+                      "defaultAuthorizationPolicy": {
+                        "allowedApplications": "[parameters('allowedCallerApplicationIds')]"
+                      }
+                    }
+                  }
+                },
+                "httpSettings": {
+                  "requireHttps": true
+                }
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Web/sites', parameters('name'))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "resourceId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Web/sites', parameters('name'))]"
+            },
+            "principalId": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.Web/sites', parameters('name')), '2025-03-01', 'full').identity.principalId]"
+            },
+            "defaultHostname": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.Web/sites', parameters('name')), '2025-03-01').defaultHostName]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "integrationSubnet",
+        "integrationVnet",
+        "storage",
+        "storageEndpoints",
+        "vaultEndpoint"
+      ]
+    },
+    "functionEndpoint": {
+      "condition": "[parameters('deployFunctionApp')]",
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "[format('function-app-pe-{0}', variables('deploymentSuffix'))]",
+      "subscriptionId": "[variables('endpointParts')[2]]",
+      "resourceGroup": "[parameters('privateEndpointResourceGroupName')]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "name": {
+            "value": "[__bicep.checkedResourceName(variables('endpointNames').functionApp, 'privateEndpointNames.functionApp')]"
+          },
+          "location": {
+            "value": "[reference('endpointVnet', '2025-03-01', 'full').location]"
+          },
+          "subnetResourceId": {
+            "value": "[variables('endpointSubnetId')]"
+          },
+          "targetResourceId": {
+            "value": "[reference('functionApp').outputs.resourceId.value]"
+          },
+          "groupId": {
+            "value": "sites"
+          },
+          "privateDnsZoneResourceId": {
+            "value": "[variables('zones').functionApp]"
+          },
+          "createDnsZoneGroup": {
+            "value": "[parameters('createPrivateDnsZoneGroups')]"
+          },
+          "manualApproval": {
+            "value": "[parameters('manualPrivateEndpointApproval')]"
+          },
+          "tags": {
+            "value": "[parameters('tags')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.44.1.10279",
+              "templateHash": "3783403880704987394"
+            }
+          },
+          "parameters": {
+            "name": {
+              "type": "string"
+            },
+            "location": {
+              "type": "string"
+            },
+            "subnetResourceId": {
+              "type": "string"
+            },
+            "targetResourceId": {
+              "type": "string"
+            },
+            "groupId": {
+              "type": "string"
+            },
+            "privateDnsZoneResourceId": {
+              "type": "string"
+            },
+            "createDnsZoneGroup": {
+              "type": "bool"
+            },
+            "manualApproval": {
+              "type": "bool"
+            },
+            "tags": {
+              "type": "object"
+            }
+          },
+          "variables": {
+            "connection": {
+              "name": "[parameters('name')]",
+              "properties": {
+                "privateLinkServiceId": "[parameters('targetResourceId')]",
+                "groupIds": [
+                  "[parameters('groupId')]"
+                ],
+                "requestMessage": "Approve the private Functions infrastructure connection."
+              }
+            }
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Network/privateEndpoints",
+              "apiVersion": "2025-03-01",
+              "name": "[parameters('name')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "subnet": {
+                  "id": "[parameters('subnetResourceId')]"
+                },
+                "privateLinkServiceConnections": "[if(parameters('manualApproval'), createArray(), createArray(variables('connection')))]",
+                "manualPrivateLinkServiceConnections": "[if(parameters('manualApproval'), createArray(variables('connection')), createArray())]"
+              }
+            },
+            {
+              "condition": "[parameters('createDnsZoneGroup')]",
+              "type": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+              "apiVersion": "2025-03-01",
+              "name": "[format('{0}/{1}', parameters('name'), 'default')]",
+              "properties": {
+                "privateDnsZoneConfigs": [
+                  {
+                    "name": "[parameters('groupId')]",
+                    "properties": {
+                      "privateDnsZoneId": "[parameters('privateDnsZoneResourceId')]"
+                    }
+                  }
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/privateEndpoints', parameters('name'))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "resourceId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Network/privateEndpoints', parameters('name'))]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "endpointVnet",
+        "functionApp"
+      ]
+    },
+    "storageRoles": {
+      "condition": "[parameters('deployFunctionApp')]",
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "[format('function-storage-roles-{0}', variables('deploymentSuffix'))]",
+      "subscriptionId": "[variables('storageSubscription')]",
+      "resourceGroup": "[variables('storageResourceGroup')]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "accountName": {
+            "value": "[reference('storage').outputs.accountName.value]"
+          },
+          "principalId": {
+            "value": "[reference('functionApp').outputs.principalId.value]"
+          },
+          "additionalRoles": {
+            "value": "[parameters('additionalStorageRoles')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.44.1.10279",
+              "templateHash": "10611366175412735129"
+            }
+          },
+          "parameters": {
+            "accountName": {
+              "type": "string"
+            },
+            "principalId": {
+              "type": "string"
+            },
+            "additionalRoles": {
+              "type": "array",
+              "allowedValues": [
+                "Storage Queue Data Contributor",
+                "Storage Account Contributor"
+              ]
+            }
+          },
+          "variables": {
+            "roles": {
+              "Storage Blob Data Owner": "b7e6dc6d-f1e8-4753-8033-0f276bb0955b",
+              "Storage Table Data Contributor": "0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3",
+              "Storage Queue Data Contributor": "974c5e8b-45b9-4653-ba55-5f855dd0fb88",
+              "Storage Account Contributor": "17d1049b-9a84-46fb-8f53-869881c3d3ab"
+            },
+            "selectedRoles": "[union(createArray('Storage Blob Data Owner', 'Storage Table Data Contributor'), parameters('additionalRoles'))]"
+          },
+          "resources": [
+            {
+              "copy": {
+                "name": "assignments",
+                "count": "[length(variables('selectedRoles'))]"
+              },
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.Storage/storageAccounts', parameters('accountName'))]",
+              "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', parameters('accountName')), parameters('principalId'), variables('roles')[variables('selectedRoles')[copyIndex()]])]",
+              "properties": {
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('roles')[variables('selectedRoles')[copyIndex()]])]",
+                "principalId": "[parameters('principalId')]",
+                "principalType": "ServicePrincipal"
+              }
+            }
+          ]
+        }
+      },
+      "dependsOn": [
+        "functionApp",
+        "storage"
+      ]
+    },
+    "vaultRole": {
+      "condition": "[and(parameters('deployFunctionApp'), parameters('grantKeyVaultSecretsUser'))]",
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "[format('function-vault-role-{0}', variables('deploymentSuffix'))]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "vaultName": {
+            "value": "[parameters('keyVaultName')]"
+          },
+          "principalId": {
+            "value": "[reference('functionApp').outputs.principalId.value]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.44.1.10279",
+              "templateHash": "16101078943938346007"
+            }
+          },
+          "parameters": {
+            "vaultName": {
+              "type": "string"
+            },
+            "principalId": {
+              "type": "string"
+            }
+          },
+          "variables": {
+            "roleId": "4633458b-17de-408a-b874-0445c86b69e6"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.KeyVault/vaults', parameters('vaultName'))]",
+              "name": "[guid(resourceId('Microsoft.KeyVault/vaults', parameters('vaultName')), parameters('principalId'), variables('roleId'))]",
+              "properties": {
+                "principalId": "[parameters('principalId')]",
+                "principalType": "ServicePrincipal",
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('roleId'))]"
+              }
+            }
+          ]
+        }
+      },
+      "dependsOn": [
+        "functionApp"
+      ]
+    }
+  },
+  "outputs": {
+    "functionAppResourceId": {
+      "type": "string",
+      "value": "[if(parameters('deployFunctionApp'), reference('functionApp').outputs.resourceId.value, '')]"
+    },
+    "functionAppPrincipalId": {
+      "type": "string",
+      "value": "[if(parameters('deployFunctionApp'), reference('functionApp').outputs.principalId.value, '')]"
+    },
+    "functionAppUrl": {
+      "type": "string",
+      "value": "[if(parameters('deployFunctionApp'), format('https://{0}', reference('functionApp').outputs.defaultHostname.value), '')]"
+    },
+    "keyVaultResourceId": {
+      "type": "string",
+      "value": "[reference('vault').outputs.resourceId.value]"
+    },
+    "keyVaultUri": {
+      "type": "string",
+      "value": "[reference('vault').outputs.vaultUri.value]"
+    },
+    "storageAccountResourceId": {
+      "type": "string",
+      "value": "[reference('storage').outputs.resourceId.value]"
+    },
+    "functionPrivateEndpointResourceId": {
+      "type": "string",
+      "value": "[if(parameters('deployFunctionApp'), reference('functionEndpoint').outputs.resourceId.value, '')]"
+    },
+    "keyVaultPrivateEndpointResourceId": {
+      "type": "string",
+      "value": "[reference('vaultEndpoint').outputs.resourceId.value]"
+    },
+    "storagePrivateEndpointResourceIds": {
+      "type": "array",
+      "copy": {
+        "count": "[length(variables('storageServices'))]",
+        "input": "[reference(format('storageEndpoints[{0}]', copyIndex())).outputs.resourceId.value]"
+      }
+    },
+    "contentShareResourceId": {
+      "type": "string",
+      "value": "[reference('storage').outputs.contentShareId.value]"
+    }
+  }
+}

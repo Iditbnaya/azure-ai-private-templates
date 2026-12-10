@@ -26,6 +26,10 @@ endpoints. Neither stage creates a client VM, VPN/ExpressRoute, peering,
 firewall, NAT, enterprise DNS forwarding, diagnostics platform or complete
 monitoring/SRE solution.
 
+For the separately parameterized private Function App and Key Vault deployment
+using existing hub/spoke networking, see [the Functions infrastructure guide](infra/README.md).
+It does not change either Foundry stage or create shared network/DNS resources.
+
 ## Resources created by each template
 
 The lists below cover resources declared by the templates, including child
