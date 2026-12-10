@@ -7,17 +7,20 @@ deployment into your environment. Regional availability, model quota, Azure
 Policy, runtime connectivity, backup recovery and workload sizing require
 environment-specific acceptance.
 
-| Stage | Bicep source / generated portal artifact | Responsibility |
+| Template / stage | Bicep source / generated portal artifact | Responsibility |
 |---|---|---|
 | 1 | `bicep/prerequisites.bicep` / `bicep/prerequisites.json` | VNet with agent/PE subnets, new or BYO Search/Storage/Cosmos, private DNS zones and VNet links |
 | 2 | `bicep/main.bicep` / `bicep/azuredeploy.json` | Reuses Stage 1 resources/subnets/zones; creates Foundry account/project/model, private endpoints, AAD connections, capability host and roles |
+| 3 (independent) | `infra/main.bicep` / `infra/azuredeploy.json` | Private Function App, Elastic Premium plan, host/content storage, Key Vault and private endpoints using existing hub/spoke networking |
 
 [Deploy Stage 1](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2FIditbnaya%2Fazure-ai-private-prerequisites%2Fmain%2Fbicep%2Fprerequisites.json)
 |
 [Deploy Stage 2](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2FIditbnaya%2Fazure-ai-private-prerequisites%2Fmain%2Fbicep%2Fazuredeploy.json)
+|
+[Deploy Template 3: Function App](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2FIditbnaya%2Fazure-ai-private-prerequisites%2Fmain%2Finfra%2Fazuredeploy.json)
 
 Portal links execute the public repository's published `main` revision, not a
-local edit. Regenerate and review both JSON artifacts before publication.
+local edit. Regenerate and review the affected JSON artifacts before publication.
 Both stages present `location` as a region dropdown; select the same region in
 both. These choices do not guarantee regional SKU/model availability or
 subscription quota.
@@ -26,9 +29,11 @@ endpoints. Neither stage creates a client VM, VPN/ExpressRoute, peering,
 firewall, NAT, enterprise DNS forwarding, diagnostics platform or complete
 monitoring/SRE solution.
 
-For the separately parameterized private Function App and Key Vault deployment
-using existing hub/spoke networking, see [the Functions infrastructure guide](infra/README.md).
-It does not change either Foundry stage or create shared network/DNS resources.
+Template 3 is the separately parameterized private Function App and Key Vault
+deployment using existing hub/spoke networking; see
+[the Functions infrastructure guide](infra/README.md) for required inputs and
+approval/DNS preparation. It is not a third Foundry stage, does not consume the
+Foundry output handoff, and does not create shared network/DNS resources.
 
 ## Resources created by each template
 

@@ -6,6 +6,20 @@ only, not application code. No Function source was available for inspection.
 Runtime compatibility, bindings, sizing, regional capacity, policy and actual
 private connectivity therefore require acceptance before production use.
 
+## Deploy to Azure (Template 3)
+
+[Deploy Template 3: Function App](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2FIditbnaya%2Fazure-ai-private-prerequisites%2Fmain%2Finfra%2Fazuredeploy.json)
+
+The portal loads the generated `infra/azuredeploy.json` from the public
+repository's published `main` revision, not this local checkout. Regenerate and
+review that artifact before publication. Select the approved subscription and
+existing application resource group, and enter the reviewed parameters below.
+This is an independent template, not a third Foundry stage or a consumer of the
+Stage 1 output handoff. Complete the existing-network prerequisites and
+any preparation pass described below before deploying the Function App.
+Use **Review + create** to review the inputs; deployment still requires an
+approved what-if and explicit target scope.
+
 ## Resources and parameters
 
 Deploy `main.bicep`, or its generated `azuredeploy.json`. All environment choices
