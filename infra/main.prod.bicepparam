@@ -41,24 +41,21 @@ param privateEndpointNames = {
 }
 
 // Omit the existing ID to create storage. To reuse an approved account, set
-// existingStorageAccountResourceId to its full ARM ID instead of providing a name.
+// existingStorageAccountResourceId to its full ARM ID and omit the name and SKU.
 param storageAccountName = 'replacefunctionstorage'
 param storageSkuName = 'Standard_ZRS'
 param storageRequireInfrastructureEncryption = true
-param contentShareName = 'replace-function-content'
-param contentShareQuotaGiB = 100
-// Add Queue Data Contributor for queue triggers/Durable.
-// Blob triggers also require Storage Account Contributor.
-// Optional: param additionalStorageRoles = ['Storage Queue Data Contributor']
+// Optional: the content share defaults to the Function App name.
+// param contentShareName = 'replace-function-content'
 param keyVaultName = 'replace-function-vault'
 param keyVaultSkuName = 'standard'
 param keyVaultSoftDeleteRetentionDays = 90
 param grantKeyVaultSecretsUser = true
 
 // These are Entra app/client IDs, not client secrets or principal/object IDs.
-param authenticationTenantId = '00000000-0000-0000-0000-000000000000'
+// The deployment tenant is trusted; tokens for <clientId> or api://<clientId> are accepted.
 param authenticationClientId = '00000000-0000-0000-0000-000000000001'
-param allowedAudiences = ['api://<approved-api-application-id>']
+// Optional: omit to accept any application with a valid token for this API.
 param allowedCallerApplicationIds = ['00000000-0000-0000-0000-000000000002']
 // Omit existingApplicationInsightsResourceId for no telemetry integration.
 // To enable it, supply the ARM ID of an approved private workspace-based component.

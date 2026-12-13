@@ -6,7 +6,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.44.1.10279",
-      "templateHash": "4283830448388970494"
+      "templateHash": "1632028819600327901"
     }
   },
   "functions": [
@@ -73,6 +73,23 @@
           "output": {
             "type": "string",
             "value": "[if(and(equals(parameters('worker'), 'python'), not(equals(parameters('os'), 'Linux'))), fail('Python Functions require Linux.'), if(contains(variables('_2.workerVersions')[parameters('worker')], parameters('version')), parameters('version'), fail(format('Invalid runtimeVersion for {0}. Select one of: {1}.', parameters('worker'), join(variables('_2.workerVersions')[parameters('worker')], ', ')))))]"
+          },
+          "metadata": {
+            "__bicep_imported_from!": {
+              "sourceTemplate": "modules/input-validation.bicep"
+            }
+          }
+        },
+        "checkedShareName": {
+          "parameters": [
+            {
+              "type": "string",
+              "name": "value"
+            }
+          ],
+          "output": {
+            "type": "string",
+            "value": "[if(and(and(and(and(and(greaterOrEquals(length(parameters('value')), 3), lessOrEquals(length(parameters('value')), 63)), empty(filter(range(0, length(parameters('value'))), lambda('i', not(contains('abcdefghijklmnopqrstuvwxyz0123456789-', substring(parameters('value'), lambdaVariables('i'), 1))))))), not(startsWith(parameters('value'), '-'))), not(endsWith(parameters('value'), '-'))), not(contains(parameters('value'), '--'))), parameters('value'), fail(format('Content share name \"{0}\" must be 3-63 lowercase letters, digits or single hyphens, starting and ending with a letter or digit. Supply contentShareName if the Function App name does not meet these rules.', parameters('value'))))]"
           },
           "metadata": {
             "__bicep_imported_from!": {
@@ -346,7 +363,7 @@
     "createPrivateDnsZoneGroups": {
       "type": "bool",
       "metadata": {
-        "description": "True attaches endpoint DNS zone groups to existing central zones (updates their records). False leaves DNS record/zone-group provisioning to the platform team before app creation."
+        "description": "Yes: link the private endpoints to the existing DNS zones supplied below, so Azure maintains their records. No: your network team or Azure Policy manages these records. Private DNS must work either way."
       }
     },
     "manualPrivateEndpointApproval": {
@@ -411,7 +428,7 @@
       "type": "string",
       "defaultValue": "",
       "metadata": {
-        "description": "Full existing approved dedicated Functions storage ID, or empty to create a new account. Existing account configuration is not changed."
+        "description": "Optional. Leave blank to create a new storage account. To reuse an approved account, enter its full resource ID; its settings are not changed."
       }
     },
     "storageAccountName": {
@@ -423,46 +440,32 @@
     },
     "storageSkuName": {
       "type": "string",
+      "defaultValue": "",
       "allowedValues": [
+        "",
         "Standard_LRS",
         "Standard_ZRS",
         "Standard_GRS",
         "Standard_RAGRS",
         "Standard_GZRS",
         "Standard_RAGZRS"
-      ]
+      ],
+      "metadata": {
+        "description": "Required only when creating storage. Leave blank when reusing an account; its existing SKU is kept."
+      }
     },
     "storageRequireInfrastructureEncryption": {
       "type": "bool",
       "metadata": {
-        "description": "Creation-only setting for new storage; when true also requires reused storage to have infrastructure encryption already enabled."
+        "description": "Adds a second encryption layer to new storage (recommended: true). It cannot be changed after creation. When true, a reused account must already have it enabled."
       }
     },
     "contentShareName": {
       "type": "string",
-      "minLength": 3,
+      "defaultValue": "",
       "maxLength": 63,
       "metadata": {
-        "description": "Azure Files share mounted by the Premium app for its code and content. Use a dedicated, stable share name even when reusing an account."
-      }
-    },
-    "contentShareQuotaGiB": {
-      "type": "int",
-      "minValue": 1,
-      "maxValue": 5120,
-      "metadata": {
-        "description": "Maximum size in GiB for that content share (1-5120); this is not the storage account capacity."
-      }
-    },
-    "additionalStorageRoles": {
-      "type": "array",
-      "defaultValue": [],
-      "allowedValues": [
-        "Storage Queue Data Contributor",
-        "Storage Account Contributor"
-      ],
-      "metadata": {
-        "description": "Optional additional roles for the actual bindings. Queue triggers/Durable need Queue Data Contributor; Blob triggers also need Storage Account Contributor. Base host roles are always assigned."
+        "description": "Optional Azure Files share for the app code and content. Leave blank to use the Function App name. Keep it stable: changing it points the app to a different share."
       }
     },
     "keyVaultName": {
@@ -488,30 +491,12 @@
         "description": "Grant the Function system identity Key Vault Secrets User. No secrets are provisioned by this template."
       }
     },
-    "authenticationTenantId": {
-      "type": "string",
-      "minLength": 36,
-      "maxLength": 36,
-      "metadata": {
-        "description": "ID of the Entra tenant trusted to issue tokens for this API."
-      }
-    },
     "authenticationClientId": {
       "type": "string",
       "minLength": 36,
       "maxLength": 36,
       "metadata": {
-        "description": "Application (client) ID of the Function API registration, not the calling app or a client secret."
-      }
-    },
-    "allowedAudiences": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "minLength": 1,
-      "metadata": {
-        "description": "Accepted access-token audience (aud) values that identify this API. Use the audience issued for your API registration."
+        "description": "Application (client) ID of the Function API registration in this tenant. Tokens for this ID or api://<this ID> are accepted. Not a caller ID or a client secret."
       }
     },
     "allowedCallerApplicationIds": {
@@ -519,16 +504,16 @@
       "items": {
         "type": "string"
       },
-      "minLength": 1,
+      "defaultValue": [],
       "metadata": {
-        "description": "Nonempty approved caller application/client IDs, including managed identity client IDs where appropriate. Not principal/object IDs."
+        "description": "Optional caller application/client IDs, including managed identity client IDs; not principal/object IDs. Leave empty to accept any application with a valid token for this API."
       }
     },
     "existingApplicationInsightsResourceId": {
       "type": "string",
       "defaultValue": "",
       "metadata": {
-        "description": "Existing workspace-based Application Insights ARM ID, or empty for no app telemetry configuration. Central AMPLS/private ingestion is a platform prerequisite, not created here."
+        "description": "Optional. Leave blank for no Application Insights telemetry. To enable it, enter the resource ID of an existing workspace-based component with public ingestion/query disabled and private access through AMPLS."
       }
     }
   },
@@ -542,6 +527,8 @@
     "storageSubscription": "[if(empty(variables('existingStorageId')), subscription().subscriptionId, variables('storageParts')[2])]",
     "storageResourceGroup": "[if(empty(variables('existingStorageId')), resourceGroup().name, variables('storageParts')[4])]",
     "storageName": "[if(not(empty(variables('existingStorageId'))), variables('storageParts')[8], if(empty(parameters('storageAccountName')), fail('Supply storageAccountName to create an account, or existingStorageAccountResourceId to reuse one.'), __bicep.checkedStorageName(parameters('storageAccountName'))))]",
+    "storageSku": "[if(not(empty(variables('existingStorageId'))), '', if(empty(parameters('storageSkuName')), fail('Select storageSkuName to create a new storage account, or supply existingStorageAccountResourceId to reuse one.'), parameters('storageSkuName')))]",
+    "contentShare": "[__bicep.checkedShareName(if(empty(parameters('contentShareName')), toLower(parameters('functionAppName')), parameters('contentShareName')))]",
     "storageServices": [
       "blob",
       "file",
@@ -633,16 +620,13 @@
             "value": "[not(empty(variables('existingStorageId')))]"
           },
           "skuName": {
-            "value": "[parameters('storageSkuName')]"
+            "value": "[variables('storageSku')]"
           },
           "requireInfrastructureEncryption": {
             "value": "[parameters('storageRequireInfrastructureEncryption')]"
           },
           "contentShareName": {
-            "value": "[__bicep.checkedResourceName(parameters('contentShareName'), 'contentShareName')]"
-          },
-          "contentShareQuotaGiB": {
-            "value": "[parameters('contentShareQuotaGiB')]"
+            "value": "[variables('contentShare')]"
           },
           "tags": {
             "value": "[parameters('tags')]"
@@ -655,7 +639,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.44.1.10279",
-              "templateHash": "3851196789755716773"
+              "templateHash": "13624300848417494876"
             }
           },
           "parameters": {
@@ -676,9 +660,6 @@
             },
             "contentShareName": {
               "type": "string"
-            },
-            "contentShareQuotaGiB": {
-              "type": "int"
             },
             "tags": {
               "type": "object"
@@ -720,8 +701,7 @@
               "apiVersion": "2025-06-01",
               "name": "[format('{0}/default/{1}', parameters('name'), parameters('contentShareName'))]",
               "properties": {
-                "enabledProtocols": "[if(if(not(parameters('useExisting')), true(), and(and(and(and(and(and(equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01', 'full').kind, 'StorageV2'), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').publicNetworkAccess, 'Disabled')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowBlobPublicAccess, false())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').supportsHttpsTrafficOnly, true())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').minimumTlsVersion, 'TLS1_2')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowSharedKeyAccess, true())), or(not(parameters('requireInfrastructureEncryption')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').encryption.requireInfrastructureEncryption, true())))), 'SMB', fail('Existing storage does not meet the required private Functions storage policy. No account configuration is changed.'))]",
-                "shareQuota": "[parameters('contentShareQuotaGiB')]"
+                "enabledProtocols": "[if(if(not(parameters('useExisting')), true(), and(and(and(and(and(and(equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01', 'full').kind, 'StorageV2'), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').publicNetworkAccess, 'Disabled')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowBlobPublicAccess, false())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').supportsHttpsTrafficOnly, true())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').minimumTlsVersion, 'TLS1_2')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowSharedKeyAccess, true())), or(not(parameters('requireInfrastructureEncryption')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').encryption.requireInfrastructureEncryption, true())))), 'SMB', fail('Existing storage does not meet the required private Functions storage policy. No account configuration is changed.'))]"
               },
               "dependsOn": [
                 "[resourceId('Microsoft.Storage/storageAccounts', parameters('name'))]"
@@ -1169,16 +1149,19 @@
             "value": "[reference('storage').outputs.resourceId.value]"
           },
           "contentShareName": {
-            "value": "[parameters('contentShareName')]"
+            "value": "[variables('contentShare')]"
           },
           "authenticationTenantId": {
-            "value": "[parameters('authenticationTenantId')]"
+            "value": "[tenant().tenantId]"
           },
           "authenticationClientId": {
             "value": "[parameters('authenticationClientId')]"
           },
           "allowedAudiences": {
-            "value": "[parameters('allowedAudiences')]"
+            "value": [
+              "[parameters('authenticationClientId')]",
+              "[format('api://{0}', parameters('authenticationClientId'))]"
+            ]
           },
           "allowedCallerApplicationIds": {
             "value": "[parameters('allowedCallerApplicationIds')]"
@@ -1568,9 +1551,6 @@
           },
           "principalId": {
             "value": "[reference('functionApp').outputs.principalId.value]"
-          },
-          "additionalRoles": {
-            "value": "[parameters('additionalStorageRoles')]"
           }
         },
         "template": {
@@ -1580,7 +1560,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.44.1.10279",
-              "templateHash": "10611366175412735129"
+              "templateHash": "18213567615658801622"
             }
           },
           "parameters": {
@@ -1589,36 +1569,27 @@
             },
             "principalId": {
               "type": "string"
-            },
-            "additionalRoles": {
-              "type": "array",
-              "allowedValues": [
-                "Storage Queue Data Contributor",
-                "Storage Account Contributor"
-              ]
             }
           },
           "variables": {
             "roles": {
               "Storage Blob Data Owner": "b7e6dc6d-f1e8-4753-8033-0f276bb0955b",
               "Storage Table Data Contributor": "0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3",
-              "Storage Queue Data Contributor": "974c5e8b-45b9-4653-ba55-5f855dd0fb88",
-              "Storage Account Contributor": "17d1049b-9a84-46fb-8f53-869881c3d3ab"
-            },
-            "selectedRoles": "[union(createArray('Storage Blob Data Owner', 'Storage Table Data Contributor'), parameters('additionalRoles'))]"
+              "Storage Queue Data Contributor": "974c5e8b-45b9-4653-ba55-5f855dd0fb88"
+            }
           },
           "resources": [
             {
               "copy": {
                 "name": "assignments",
-                "count": "[length(variables('selectedRoles'))]"
+                "count": "[length(items(variables('roles')))]"
               },
               "type": "Microsoft.Authorization/roleAssignments",
               "apiVersion": "2022-04-01",
               "scope": "[resourceId('Microsoft.Storage/storageAccounts', parameters('accountName'))]",
-              "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', parameters('accountName')), parameters('principalId'), variables('roles')[variables('selectedRoles')[copyIndex()]])]",
+              "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', parameters('accountName')), parameters('principalId'), items(variables('roles'))[copyIndex()].value)]",
               "properties": {
-                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('roles')[variables('selectedRoles')[copyIndex()]])]",
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', items(variables('roles'))[copyIndex()].value)]",
                 "principalId": "[parameters('principalId')]",
                 "principalType": "ServicePrincipal"
               }

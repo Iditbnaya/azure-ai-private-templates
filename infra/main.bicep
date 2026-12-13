@@ -1,7 +1,7 @@
 targetScope = 'resourceGroup'
 
 import { checkedResourceName, checkedStorageName, checkedResourceId } from '../bicep/modules-network-secured/deployment-functions.bicep'
-import { subnetId, zoneId, checkedRuntimeVersion } from './modules/input-validation.bicep'
+import { subnetId, zoneId, checkedRuntimeVersion, checkedShareName } from './modules/input-validation.bicep'
 
 @description('Select the existing integration VNet region. Confirm Elastic Premium availability and quota for your subscription.')
 @allowed([
@@ -76,7 +76,7 @@ param privateEndpointSubnetResourceId string
 param privateEndpointResourceGroupName string
 @description('True routes application AND configuration egress through VNet integration. False still routes private content-share traffic through the VNet. No UDR/firewall is created.')
 param routeAllOutboundTraffic bool
-@description('True attaches endpoint DNS zone groups to existing central zones (updates their records). False leaves DNS record/zone-group provisioning to the platform team before app creation.')
+@description('Yes: link the private endpoints to the existing DNS zones supplied below, so Azure maintains their records. No: your network team or Azure Policy manages these records. Private DNS must work either way.')
 param createPrivateDnsZoneGroups bool
 @description('Use manual private-link requests where target approval belongs to another team. Complete approval in the preparation pass before creating the app.')
 param manualPrivateEndpointApproval bool
@@ -99,25 +99,18 @@ param privateEndpointNames {
   table: string
 }
 
-@description('Full existing approved dedicated Functions storage ID, or empty to create a new account. Existing account configuration is not changed.')
+@description('Optional. Leave blank to create a new storage account. To reuse an approved account, enter its full resource ID; its settings are not changed.')
 param existingStorageAccountResourceId string = ''
 @description('Required only when creating storage. Enter a globally unique name (3-24 lowercase letters or digits).')
 param storageAccountName string = ''
-@allowed(['Standard_LRS', 'Standard_ZRS', 'Standard_GRS', 'Standard_RAGRS', 'Standard_GZRS', 'Standard_RAGZRS'])
-param storageSkuName string
-@description('Creation-only setting for new storage; when true also requires reused storage to have infrastructure encryption already enabled.')
+@description('Required only when creating storage. Leave blank when reusing an account; its existing SKU is kept.')
+@allowed(['', 'Standard_LRS', 'Standard_ZRS', 'Standard_GRS', 'Standard_RAGRS', 'Standard_GZRS', 'Standard_RAGZRS'])
+param storageSkuName string = ''
+@description('Adds a second encryption layer to new storage (recommended: true). It cannot be changed after creation. When true, a reused account must already have it enabled.')
 param storageRequireInfrastructureEncryption bool
-@description('Azure Files share mounted by the Premium app for its code and content. Use a dedicated, stable share name even when reusing an account.')
-@minLength(3)
+@description('Optional Azure Files share for the app code and content. Leave blank to use the Function App name. Keep it stable: changing it points the app to a different share.')
 @maxLength(63)
-param contentShareName string
-@description('Maximum size in GiB for that content share (1-5120); this is not the storage account capacity.')
-@minValue(1)
-@maxValue(5120)
-param contentShareQuotaGiB int
-@description('Optional additional roles for the actual bindings. Queue triggers/Durable need Queue Data Contributor; Blob triggers also need Storage Account Contributor. Base host roles are always assigned.')
-@allowed(['Storage Queue Data Contributor', 'Storage Account Contributor'])
-param additionalStorageRoles array = []
+param contentShareName string = ''
 @minLength(3)
 @maxLength(24)
 param keyVaultName string
@@ -129,21 +122,13 @@ param keyVaultSoftDeleteRetentionDays int
 @description('Grant the Function system identity Key Vault Secrets User. No secrets are provisioned by this template.')
 param grantKeyVaultSecretsUser bool
 
-@description('ID of the Entra tenant trusted to issue tokens for this API.')
-@minLength(36)
-@maxLength(36)
-param authenticationTenantId string
-@description('Application (client) ID of the Function API registration, not the calling app or a client secret.')
+@description('Application (client) ID of the Function API registration in this tenant. Tokens for this ID or api://<this ID> are accepted. Not a caller ID or a client secret.')
 @minLength(36)
 @maxLength(36)
 param authenticationClientId string
-@description('Accepted access-token audience (aud) values that identify this API. Use the audience issued for your API registration.')
-@minLength(1)
-param allowedAudiences string[]
-@description('Nonempty approved caller application/client IDs, including managed identity client IDs where appropriate. Not principal/object IDs.')
-@minLength(1)
-param allowedCallerApplicationIds string[]
-@description('Existing workspace-based Application Insights ARM ID, or empty for no app telemetry configuration. Central AMPLS/private ingestion is a platform prerequisite, not created here.')
+@description('Optional caller application/client IDs, including managed identity client IDs; not principal/object IDs. Leave empty to accept any application with a valid token for this API.')
+param allowedCallerApplicationIds string[] = []
+@description('Optional. Leave blank for no Application Insights telemetry. To enable it, enter the resource ID of an existing workspace-based component with public ingestion/query disabled and private access through AMPLS.')
 param existingApplicationInsightsResourceId string = ''
 
 var integrationId = subnetId(integrationSubnetResourceId)
@@ -157,6 +142,10 @@ var storageResourceGroup = empty(existingStorageId) ? resourceGroup().name : sto
 var storageName = !empty(existingStorageId) ? storageParts[8] : (empty(storageAccountName)
   ? fail('Supply storageAccountName to create an account, or existingStorageAccountResourceId to reuse one.')
   : checkedStorageName(storageAccountName))
+var storageSku = !empty(existingStorageId) ? '' : (empty(storageSkuName)
+  ? fail('Select storageSkuName to create a new storage account, or supply existingStorageAccountResourceId to reuse one.')
+  : storageSkuName)
+var contentShare = checkedShareName(empty(contentShareName) ? toLower(functionAppName) : contentShareName)
 var storageServices = ['blob', 'file', 'queue', 'table']
 var storageSuffix = environment().suffixes.storage
 var deploymentSuffix = uniqueString(resourceGroup().id, functionAppName)
@@ -197,10 +186,9 @@ module storage './modules/storage.bicep' = {
     name: storageName
     location: location
     useExisting: !empty(existingStorageId)
-    skuName: storageSkuName
+    skuName: storageSku
     requireInfrastructureEncryption: storageRequireInfrastructureEncryption
-    contentShareName: checkedResourceName(contentShareName, 'contentShareName')
-    contentShareQuotaGiB: contentShareQuotaGiB
+    contentShareName: contentShare
     tags: tags
   }
 }
@@ -265,10 +253,10 @@ module functionApp './modules/function-app.bicep' = if (deployFunctionApp) {
     integrationSubnetResourceId: validatedIntegrationId
     routeAllOutboundTraffic: routeAllOutboundTraffic
     storageAccountResourceId: storage.outputs.resourceId
-    contentShareName: contentShareName
-    authenticationTenantId: authenticationTenantId
+    contentShareName: contentShare
+    authenticationTenantId: tenant().tenantId
     authenticationClientId: authenticationClientId
-    allowedAudiences: allowedAudiences
+    allowedAudiences: [authenticationClientId, 'api://${authenticationClientId}']
     allowedCallerApplicationIds: allowedCallerApplicationIds
     existingApplicationInsightsResourceId: checkedResourceId(
       existingApplicationInsightsResourceId,
@@ -300,7 +288,6 @@ module storageRoles './modules/storage-roles.bicep' = if (deployFunctionApp) {
   params: {
     accountName: storage.outputs.accountName
     principalId: functionApp!.outputs.principalId
-    additionalRoles: additionalStorageRoles
   }
 }
 

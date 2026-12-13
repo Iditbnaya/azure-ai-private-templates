@@ -75,6 +75,12 @@ class FunctionInfrastructureTests(unittest.TestCase):
         allowed = auth["identityProviders"]["azureActiveDirectory"]["validation"]
         self.assertEqual(allowed["allowedAudiences"], "[parameters('allowedAudiences')]")
         self.assertEqual(allowed["defaultAuthorizationPolicy"]["allowedApplications"], "[parameters('allowedCallerApplicationIds')]")
+        inputs = self.template["resources"]["functionApp"]["properties"]["parameters"]
+        self.assertEqual(inputs["authenticationTenantId"]["value"], "[tenant().tenantId]")
+        self.assertEqual(inputs["allowedAudiences"]["value"], [
+            "[parameters('authenticationClientId')]",
+            "[format('api://{0}', parameters('authenticationClientId'))]",
+        ])
 
     def test_private_storage_content_and_routing(self):
         app = resource(self.app, "Microsoft.Web/sites")["properties"]
@@ -98,9 +104,10 @@ class FunctionInfrastructureTests(unittest.TestCase):
         share = resource(self.storage, "Microsoft.Storage/storageAccounts/fileServices/shares")
         self.assertIn("fail(", share["properties"]["enabledProtocols"])
         self.assertIn("Microsoft.Storage/storageAccounts", json.dumps(share["dependsOn"]))
-        roles = nested_template(self.template, "storageRoles")
-        self.assertIn("Storage Blob Data Owner", json.dumps(roles))
-        self.assertIn("Storage Table Data Contributor", json.dumps(roles))
+        roles = nested_template(self.template, "storageRoles")["variables"]["roles"]
+        self.assertEqual(set(roles), {
+            "Storage Blob Data Owner", "Storage Queue Data Contributor", "Storage Table Data Contributor",
+        })
         # Account keys are confined to app configuration, not deployment outputs.
         for item in (self.template, self.app, self.storage):
             for output in item.get("outputs", {}).values():
@@ -136,9 +143,45 @@ class FunctionInfrastructureTests(unittest.TestCase):
             "tags": {},
             "existingStorageAccountResourceId": "",
             "storageAccountName": "",
-            "additionalStorageRoles": [],
+            "storageSkuName": "",
+            "contentShareName": "",
+            "allowedCallerApplicationIds": [],
             "existingApplicationInsightsResourceId": "",
         })
+
+    def test_storage_sku_and_content_share_defaults(self):
+        subscription = "00000000-0000-0000-0000-000000000003"
+        existing = f"/subscriptions/{subscription}/resourceGroups/reuse-rg/providers/Microsoft.Storage/storageAccounts/reusedstorage"
+        example = (INFRA / "main.prod.bicepparam").read_text(encoding="utf-8").replace("using './main.bicep'", "using '../main.bicep'")
+        for placeholder in ("<networkSubscriptionId>", "<dnsSubscriptionId>"):
+            example = example.replace(placeholder, subscription)
+        new_storage = "param storageAccountName = 'replacefunctionstorage'\nparam storageSkuName = 'Standard_ZRS'\n"
+        cases = (
+            ("reuse", f"param existingStorageAccountResourceId = '{existing}'\n", None),
+            ("missing-sku", "param storageAccountName = 'replacefunctionstorage'\n", "Select storageSkuName"),
+            ("invalid-share", new_storage + "param contentShareName = 'Bad_Share'\n", "Content share name"),
+        )
+        with tempfile.TemporaryDirectory(prefix=".test-", dir=INFRA) as folder:
+            for name, storage, error in cases:
+                with self.subTest(name=name):
+                    path = Path(folder) / f"{name}.bicepparam"
+                    path.write_text(example.replace(new_storage, storage), encoding="utf-8")
+                    result = run_bicep(
+                        "snapshot", path,
+                        "--subscription-id", "00000000-0000-0000-0000-000000000001",
+                        "--tenant-id", "00000000-0000-0000-0000-000000000002",
+                        "--resource-group", "rg-offline", "--location", "swedencentral",
+                        "--deployment-name", "offline-check",
+                    )
+                    if error:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn(error, result.stderr)
+                        continue
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    ids = [r["id"] for r in json.loads(path.with_suffix(".snapshot.json").read_text(encoding="utf-8"))["predictedResources"]]
+                    self.assertNotIn(existing, ids)
+                    self.assertFalse(any(i.endswith("/storageAccounts/replacefunctionstorage") for i in ids))
+                    self.assertIn(f"{existing}/fileServices/default/shares/replace-function-app", ids)
 
     def test_portal_runtime_choices_match_validated_worker_versions(self):
         with tempfile.TemporaryDirectory(prefix=".test-", dir=INFRA) as folder:

@@ -4,7 +4,6 @@ param useExisting bool
 param skuName string
 param requireInfrastructureEncryption bool
 param contentShareName string
-param contentShareQuotaGiB int
 param tags object
 
 resource newAccount 'Microsoft.Storage/storageAccounts@2025-06-01' = if (!useExisting) {
@@ -49,7 +48,6 @@ resource contentShare 'Microsoft.Storage/storageAccounts/fileServices/shares@202
     enabledProtocols: existingAccountApproved
       ? 'SMB'
       : fail('Existing storage does not meet the required private Functions storage policy. No account configuration is changed.')
-    shareQuota: contentShareQuotaGiB
   }
   dependsOn: [newAccount]
 }

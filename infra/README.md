@@ -47,22 +47,48 @@ The dropdown shows versions across all workers. Choose the row for your app:
 These are template choices from the [Functions language support table](https://learn.microsoft.com/azure/azure-functions/supported-languages).
 Verify availability for your plan and OS before deployment.
 
+### Portal field guide
+
+| Field | Required? | What it means |
+|---|---|---|
+| Location | Yes | Region for the app, plan, Key Vault and new storage. Select the same region as the existing integration VNet; the list does not check capacity or quota. |
+| Hosting Plan Name | Yes | Name of the **new** Elastic Premium plan resource. An existing plan is not reused. |
+| Hosting Plan Sku | Yes | Size of that plan: EP1 (1 vCPU, 3.5 GB), EP2 (2 vCPU, 7 GB) or EP3 (4 vCPU, 14 GB) per instance. |
+| Runtime Version | Yes | Language version for the selected Worker Runtime (see the table above). The Functions host stays on v4. |
+| Tags | No | Resource tags. Leave `{}` unless your organization requires tags. |
+| Create Private Dns Zone Groups | Yes (Yes/No) | **Yes** links each private endpoint to the existing DNS zones supplied in this template, and Azure maintains their records. **No** means your network team or Azure Policy manages those records. Private DNS must work either way, and the zone IDs are still required. |
+| Existing Storage Account Resource Id | No | Blank creates new storage. To reuse an approved account, enter its full resource ID; its settings are not changed. |
+| Storage Account Name / Storage Sku Name | Only for new storage | Name and redundancy SKU of the new account. Leave both blank when reusing an account; its existing SKU is kept. |
+| Storage Require Infrastructure Encryption | Yes (true/false) | Adds a second encryption layer to **new** storage (recommended: `true`). It cannot be changed after creation. With `true`, reused storage must already have it enabled. |
+| Content Share Name | No | Azure Files share where the Premium plan stores the app code and content. Blank uses the lowercased Function App name. Keep it stable on reruns. |
+| Authentication Client Id | Yes | Application (client) ID of the Function API's Entra app registration. Callers must request tokens for this ID or `api://<clientId>`. It is not a caller ID or a secret. |
+| Allowed Caller Application Ids | No | Client IDs of applications allowed to call the API. Blank accepts any application with a valid token for this API. |
+| Existing Application Insights Resource Id | No | Blank means no Application Insights telemetry. To enable it, supply an existing private, workspace-based component. |
+
+Earlier portal fields were removed:
+
+- **Content Share Quota GiB**: the share uses Azure's default quota.
+- **Additional Storage Roles**: Storage Queue Data Contributor is always assigned. Storage Account Contributor, needed only for blob triggers, must be granted separately after review.
+- **Authentication Tenant Id**: the deployment tenant is used.
+- **Allowed Audiences**: these are derived from the Client Id.
+
 | Resource | Behavior |
 |---|---|
 | Elastic Premium plan and Function App | New plan/app, system-assigned identity, HTTPS/TLS 1.2, public network access disabled. |
-| Host/content storage | New StorageV2 account or approved existing account, with an explicitly named SMB content share. Existing account settings are never changed. |
+| Host/content storage | New StorageV2 account or approved existing account, with an SMB content share named by `contentShareName` or, by default, the lowercased Function App name. Existing account settings are never changed. |
 | Key Vault | New RBAC-enabled vault; public access disabled, no network bypass, soft delete and purge protection enabled. No secrets are created. |
 | Private endpoints | Six: Function `sites`, vault `vault`, and storage `blob`, `file`, `queue`, `table`. All four storage endpoints are provisioned so this generic template can support the common host/binding services; review their cost. |
 | Private DNS zone groups | Optional associations to the six existing zones supplied by full ARM ID. Does not create zones or VNet links. |
-| Role assignments | Host Blob Data Owner and Table Data Contributor; optional Queue Data Contributor/Storage Account Contributor; optional Key Vault Secrets User. No unrelated downstream-service roles. |
+| Role assignments | Storage Blob Data Owner, Queue Data Contributor and Table Data Contributor on the Functions storage account; optional Key Vault Secrets User. No unrelated downstream-service roles. |
 | Application Insights | Optionally references an existing workspace-based resource. Does not create or alter Insights, Log Analytics, AMPLS, monitoring endpoints or monitoring DNS. |
 
-`additionalStorageRoles` defaults to `[]` (only the baseline roles). Extra
-permissions must match the application: queue triggers and Durable
-Functions using this account need Queue Data Contributor; blob triggers also
-need Storage Account Contributor. Base Table Data Contributor supports host
-diagnostic events. Binding extensions must support identity-based connections;
-configure their connection setting names in the application deployment.
+The Function identity always receives Storage Queue Data Contributor, which
+queue triggers, Durable Functions and blob triggers require. Blob triggers on
+this account also require Storage Account Contributor, a broader management
+role. The template does not assign it; grant it separately only after review.
+Table Data Contributor supports host diagnostic events. Binding extensions must
+support identity-based connections; configure their connection setting names
+in the application deployment.
 
 ## Existing hub-and-spoke prerequisites
 
@@ -120,11 +146,14 @@ permission for automatic target approval.
 ## Private storage and deployment ordering
 
 Leave **Existing Storage Account Resource Id** blank and provide **Storage
-Account Name** to create dedicated storage in the application RG. To reuse an
-approved account, supply its full ARM ID instead; no new account name is needed.
-**Content Share Name** names the Azure Files share the Premium app mounts for
-code and content. **Content Share Quota GiB** caps that share, not the whole
-account. Both are required whether the account is new or reused.
+Account Name** and **Storage Sku Name** to create dedicated storage in the
+application RG. To reuse an approved account, supply its full ARM ID instead
+and leave both blank; the existing SKU is kept. **Content Share Name** names the
+Azure Files share the Premium app mounts for code and content. Leave it blank to
+use the lowercased Function App name, which must then contain only lowercase
+letters, digits and single hyphens, with at least three characters. Keep the
+share name stable on reruns: changing it points the app to a different share.
+The share uses Azure's default quota.
 
 New storage disables public access and anonymous blobs, requires HTTPS/TLS 1.2,
 and uses the explicitly selected infrastructure-encryption policy. Encryption
@@ -134,8 +163,8 @@ Azure Files, and satisfy the requested infrastructure-encryption requirement.
 The template rejects noncompliant existing storage; it does not repair it.
 Use dedicated PROD storage or obtain owner approval for its share, endpoints
 and scoped role assignments. Preserve the same names and IDs on reruns.
-The content-share quota is limited to 5 TiB in this baseline; larger-share
-enablement/replication compatibility is not changed on existing accounts.
+Large file share enablement and replication settings are not changed on
+existing accounts.
 
 `AzureWebJobsStorage__*` uses system-assigned identity, not an account key.
 The Premium Azure Files content mount still uses
@@ -187,17 +216,19 @@ destinations. An all-traffic flag creates neither routes nor internet egress.
 
 Entra authentication is enforced: unauthenticated callers get HTTP 401.
 
-| Required input | What it checks |
+| Input | What it controls |
 |---|---|
-| Authentication Tenant Id | Which Entra tenant is trusted to issue the token. |
-| Authentication Client Id | Which app registration represents the Function API. This is not a caller ID or a secret. |
-| Allowed Audiences | Which token recipients (`aud`) identify this API. A token issued for another API is not accepted. |
-| Allowed Caller Application Ids | Which client applications may call the API. Use application/client IDs, not principal/object IDs. |
+| Authentication Client Id (required) | Which app registration represents the Function API. Tokens must be issued for this client ID or `api://<clientId>`. This is not a caller ID or a secret. |
+| Allowed Caller Application Ids (optional) | Which client applications may call the API. Use application/client IDs, not principal/object IDs. Empty accepts any application that obtains a valid token for this API. |
+
+The deployment tenant is the trusted token issuer, so deploy in the tenant that
+owns the API registration. If the caller list is empty, restrict access through
+the API registration, for example by requiring app-role assignment.
 
 No app registration or client secret is created. Configure token acquisition,
 consent/app roles and application authorization for the actual callers.
 The issuer is tenant-specific Entra v2.0; configure the API registration and
-callers to request compatible v2 access tokens for the selected audience.
+callers to request compatible v2 access tokens for one of the accepted audiences.
 Private Endpoint alone is not authentication. Function-level keys/authLevel
 and Easy Auth are separate layers; agree the application behavior explicitly.
 

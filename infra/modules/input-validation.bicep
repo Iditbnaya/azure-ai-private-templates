@@ -16,6 +16,15 @@ func checkedRuntimeVersion(os string, worker string, version string) string =>
     : contains(workerVersions[worker], version) ? version : fail('Invalid runtimeVersion for ${worker}. Select one of: ${join(workerVersions[worker], ', ')}.')
 
 @export()
+func checkedShareName(value string) string =>
+  length(value) >= 3 && length(value) <= 63 && empty(filter(
+      range(0, length(value)),
+      i => !contains('abcdefghijklmnopqrstuvwxyz0123456789-', substring(value, i, 1))
+    )) && !startsWith(value, '-') && !endsWith(value, '-') && !contains(value, '--')
+    ? value
+    : fail('Content share name "${value}" must be 3-63 lowercase letters, digits or single hyphens, starting and ending with a letter or digit. Supply contentShareName if the Function App name does not meet these rules.')
+
+@export()
 func subnetId(value string) string =>
   length(split(value, '/')) == 11
     ? (!empty(checkedResourceId(join(take(split(value, '/'), 9), '/'), 'Microsoft.Network/virtualNetworks')) && toLower(split(
