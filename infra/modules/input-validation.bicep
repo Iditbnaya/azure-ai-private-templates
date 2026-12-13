@@ -1,6 +1,21 @@
 import { checkedResourceId } from '../../bicep/modules-network-secured/deployment-functions.bicep'
 
 @export()
+var workerVersions = {
+  'dotnet-isolated': ['10.0', '11.0']
+  node: ['22', '24']
+  python: ['3.11', '3.12', '3.13', '3.14']
+  java: ['8', '11', '17', '21', '25']
+  powershell: ['7.6']
+}
+
+@export()
+func checkedRuntimeVersion(os string, worker string, version string) string =>
+  worker == 'python' && os != 'Linux'
+    ? fail('Python Functions require Linux.')
+    : contains(workerVersions[worker], version) ? version : fail('Invalid runtimeVersion for ${worker}. Select one of: ${join(workerVersions[worker], ', ')}.')
+
+@export()
 func subnetId(value string) string =>
   length(split(value, '/')) == 11
     ? (!empty(checkedResourceId(join(take(split(value, '/'), 9), '/'), 'Microsoft.Network/virtualNetworks')) && toLower(split(

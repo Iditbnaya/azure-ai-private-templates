@@ -2,19 +2,17 @@ using './main.bicep'
 
 // Illustrative selections only, NOT approved PROD defaults. Replace every ID,
 // name, runtime, capacity and policy choice in an ignored .local.bicepparam copy.
-param location = '<approved-region>'
+param location = 'swedencentral' // Example only; must match your integration VNet.
 param functionAppName = 'replace-function-app'
 param hostingPlanName = 'replace-function-plan'
+param hostingPlanSku = 'EP1'
 param operatingSystem = 'Windows'
 param workerRuntime = 'node'
 param runtimeVersion = '22'
-param hostingPlanSku = 'EP1'
 param minimumInstances = 1
 param maximumInstances = 3
 param zoneRedundant = false
-param tags = {
-  environment: 'prod'
-}
+// Optional: param tags = { environment: 'prod' }
 
 param integrationSubnetResourceId = '/subscriptions/<networkSubscriptionId>/resourceGroups/<networkResourceGroup>/providers/Microsoft.Network/virtualNetworks/<vnetName>/subnets/<functionIntegrationSubnet>'
 param privateEndpointSubnetResourceId = '/subscriptions/<networkSubscriptionId>/resourceGroups/<networkResourceGroup>/providers/Microsoft.Network/virtualNetworks/<vnetName>/subnets/<privateEndpointSubnet>'
@@ -42,9 +40,8 @@ param privateEndpointNames = {
   table: 'replace-pe-table'
 }
 
-// Empty existing ID selects new dedicated storage. For existing storage,
-// provide its full ARM ID and leave storageAccountName empty.
-param existingStorageAccountResourceId = ''
+// Omit the existing ID to create storage. To reuse an approved account, set
+// existingStorageAccountResourceId to its full ARM ID instead of providing a name.
 param storageAccountName = 'replacefunctionstorage'
 param storageSkuName = 'Standard_ZRS'
 param storageRequireInfrastructureEncryption = true
@@ -52,7 +49,7 @@ param contentShareName = 'replace-function-content'
 param contentShareQuotaGiB = 100
 // Add Queue Data Contributor for queue triggers/Durable.
 // Blob triggers also require Storage Account Contributor.
-param additionalStorageRoles = []
+// Optional: param additionalStorageRoles = ['Storage Queue Data Contributor']
 param keyVaultName = 'replace-function-vault'
 param keyVaultSkuName = 'standard'
 param keyVaultSoftDeleteRetentionDays = 90
@@ -63,6 +60,5 @@ param authenticationTenantId = '00000000-0000-0000-0000-000000000000'
 param authenticationClientId = '00000000-0000-0000-0000-000000000001'
 param allowedAudiences = ['api://<approved-api-application-id>']
 param allowedCallerApplicationIds = ['00000000-0000-0000-0000-000000000002']
-// Empty means telemetry is not configured. Otherwise the existing resource
-// must use Log Analytics, disable public ingestion/query and have central AMPLS.
-param existingApplicationInsightsResourceId = ''
+// Omit existingApplicationInsightsResourceId for no telemetry integration.
+// To enable it, supply the ARM ID of an approved private workspace-based component.

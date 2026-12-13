@@ -32,7 +32,6 @@ resource insights 'Microsoft.Insights/components@2020-02-02' existing = if (!emp
 }
 
 var linux = operatingSystem == 'Linux'
-var compatibleRuntime = linux || workerRuntime != 'python'
 var approvedScale = maximumInstances >= minimumInstances && (!zoneRedundant || minimumInstances >= 2)
 var contentConnectionString = 'DefaultEndpointsProtocol=https;AccountName=${storage.name};AccountKey=${storage.listKeys().keys[0].value};EndpointSuffix=${environment().suffixes.storage}'
 var settings = concat(
@@ -83,9 +82,7 @@ resource app 'Microsoft.Web/sites@2025-03-01' = {
   name: name
   location: location
   tags: tags
-  kind: compatibleRuntime
-    ? (linux ? 'functionapp,linux' : 'functionapp')
-    : fail('Python Functions require Linux. Choose an approved compatible OS/runtime pair.')
+  kind: linux ? 'functionapp,linux' : 'functionapp'
   identity: {
     type: 'SystemAssigned'
   }
@@ -111,6 +108,7 @@ resource app 'Microsoft.Web/sites@2025-03-01' = {
       linuxFxVersion: linux ? '${toUpper(workerRuntime)}|${runtimeVersion}' : null
       netFrameworkVersion: !linux && workerRuntime == 'dotnet-isolated' ? 'v${runtimeVersion}' : null
       javaVersion: !linux && workerRuntime == 'java' ? runtimeVersion : null
+      powerShellVersion: !linux && workerRuntime == 'powershell' ? runtimeVersion : null
       appSettings: settings
     }
   }

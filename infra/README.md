@@ -22,14 +22,30 @@ approved what-if and explicit target scope.
 
 ## Resources and parameters
 
-Deploy `main.bicep`, or its generated `azuredeploy.json`. All environment choices
-are required parameters: region, names, tags, OS, language/runtime, Premium SKU,
-minimum/maximum instances, zone redundancy, network IDs, storage design,
-authentication and routing. There are no production sizing/runtime defaults.
+Deploy `main.bicep`, or its generated `azuredeploy.json`. Select the integration
+VNet's region from **Location**, type the resource name under **Hosting Plan
+Name**, and select **EP1**, **EP2** or **EP3** under **Hosting Plan SKU**. The
+region list is a template selection, not a live check of subscription capacity.
+Tags are optional (`{}`); Azure Policy can still require them. There are no
+production sizing/runtime defaults.
 `main.prod.bicepparam` contains **illustrations, not approved PROD values**.
 Choose supported versions and sizes for the actual application; Python is
 rejected on Windows. This is Elastic Premium only, not Flex, Consumption,
 containers or an application migration. An existing hosting plan is not reused.
+
+**Runtime Version** selects the language worker, not the Functions host (v4).
+The dropdown shows versions across all workers. Choose the row for your app:
+
+| Worker Runtime | Runtime Version | OS |
+|---|---|---|
+| `dotnet-isolated` | 10.0, 11.0 | Windows or Linux |
+| `node` | 22, 24 | Windows or Linux |
+| `python` | 3.11, 3.12, 3.13, 3.14 | Linux only |
+| `java` | 8, 11, 17, 21, 25 | Windows or Linux |
+| `powershell` | 7.6 | Windows or Linux |
+
+These are template choices from the [Functions language support table](https://learn.microsoft.com/azure/azure-functions/supported-languages).
+Verify availability for your plan and OS before deployment.
 
 | Resource | Behavior |
 |---|---|
@@ -41,7 +57,8 @@ containers or an application migration. An existing hosting plan is not reused.
 | Role assignments | Host Blob Data Owner and Table Data Contributor; optional Queue Data Contributor/Storage Account Contributor; optional Key Vault Secrets User. No unrelated downstream-service roles. |
 | Application Insights | Optionally references an existing workspace-based resource. Does not create or alter Insights, Log Analytics, AMPLS, monitoring endpoints or monitoring DNS. |
 
-`additionalStorageRoles` must match the application: queue triggers and Durable
+`additionalStorageRoles` defaults to `[]` (only the baseline roles). Extra
+permissions must match the application: queue triggers and Durable
 Functions using this account need Queue Data Contributor; blob triggers also
 need Storage Account Contributor. Base Table Data Contributor supports host
 diagnostic events. Binding extensions must support identity-based connections;
@@ -101,6 +118,13 @@ With `false`, the platform team must provide the records or zone groups.
 permission for automatic target approval.
 
 ## Private storage and deployment ordering
+
+Leave **Existing Storage Account Resource Id** blank and provide **Storage
+Account Name** to create dedicated storage in the application RG. To reuse an
+approved account, supply its full ARM ID instead; no new account name is needed.
+**Content Share Name** names the Azure Files share the Premium app mounts for
+code and content. **Content Share Quota GiB** caps that share, not the whole
+account. Both are required whether the account is new or reused.
 
 New storage disables public access and anonymous blobs, requires HTTPS/TLS 1.2,
 and uses the explicitly selected infrastructure-encryption policy. Encryption
@@ -162,8 +186,14 @@ destinations. An all-traffic flag creates neither routes nor internet egress.
 ## Authentication, monitoring and code deployment
 
 Entra authentication is enforced: unauthenticated callers get HTTP 401.
-Supply the API registration client ID, tenant ID, accepted audiences and
-approved **caller client/application IDs**, not principal/object IDs.
+
+| Required input | What it checks |
+|---|---|
+| Authentication Tenant Id | Which Entra tenant is trusted to issue the token. |
+| Authentication Client Id | Which app registration represents the Function API. This is not a caller ID or a secret. |
+| Allowed Audiences | Which token recipients (`aud`) identify this API. A token issued for another API is not accepted. |
+| Allowed Caller Application Ids | Which client applications may call the API. Use application/client IDs, not principal/object IDs. |
+
 No app registration or client secret is created. Configure token acquisition,
 consent/app roles and application authorization for the actual callers.
 The issuer is tenant-specific Entra v2.0; configure the API registration and
@@ -181,7 +211,8 @@ app source; no application package, remote build, triggers or `host.json` are
 invented here. Add application-specific settings with code/config deployment,
 preserving all infrastructure-owned settings.
 
-When providing `existingApplicationInsightsResourceId`, the resource must
+Omit **Existing Application Insights Resource Id** if the app should not send
+telemetry to Application Insights. When providing it, the resource must
 already be workspace-based, disable public query/ingestion, and use the approved
 central AMPLS path. The app receives its connection string internally. The
 platform team must confirm the associated workspace, AMPLS scoped resources,

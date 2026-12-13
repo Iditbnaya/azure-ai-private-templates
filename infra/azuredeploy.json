@@ -6,7 +6,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.44.1.10279",
-      "templateHash": "17679489194139557012"
+      "templateHash": "4283830448388970494"
     }
   },
   "functions": [
@@ -52,6 +52,31 @@
           "metadata": {
             "__bicep_imported_from!": {
               "sourceTemplate": "../bicep/modules-network-secured/deployment-functions.bicep"
+            }
+          }
+        },
+        "checkedRuntimeVersion": {
+          "parameters": [
+            {
+              "type": "string",
+              "name": "os"
+            },
+            {
+              "type": "string",
+              "name": "worker"
+            },
+            {
+              "type": "string",
+              "name": "version"
+            }
+          ],
+          "output": {
+            "type": "string",
+            "value": "[if(and(equals(parameters('worker'), 'python'), not(equals(parameters('os'), 'Linux'))), fail('Python Functions require Linux.'), if(contains(variables('_2.workerVersions')[parameters('worker')], parameters('version')), parameters('version'), fail(format('Invalid runtimeVersion for {0}. Select one of: {1}.', parameters('worker'), join(variables('_2.workerVersions')[parameters('worker')], ', ')))))]"
+          },
+          "metadata": {
+            "__bicep_imported_from!": {
+              "sourceTemplate": "modules/input-validation.bicep"
             }
           }
         },
@@ -171,9 +196,44 @@
   "parameters": {
     "location": {
       "type": "string",
-      "minLength": 1,
+      "allowedValues": [
+        "australiaeast",
+        "brazilsouth",
+        "canadacentral",
+        "canadaeast",
+        "centralindia",
+        "centralus",
+        "eastasia",
+        "eastus",
+        "eastus2",
+        "francecentral",
+        "germanywestcentral",
+        "israelcentral",
+        "italynorth",
+        "japaneast",
+        "japanwest",
+        "koreacentral",
+        "northcentralus",
+        "northeurope",
+        "norwayeast",
+        "polandcentral",
+        "southafricanorth",
+        "southcentralus",
+        "southeastasia",
+        "southindia",
+        "spaincentral",
+        "swedencentral",
+        "switzerlandnorth",
+        "uaenorth",
+        "uksouth",
+        "ukwest",
+        "westeurope",
+        "westus",
+        "westus2",
+        "westus3"
+      ],
       "metadata": {
-        "description": "Approved app, plan, vault and new storage region. Must match the existing integration VNet region."
+        "description": "Select the existing integration VNet region. Confirm Elastic Premium availability and quota for your subscription."
       }
     },
     "functionAppName": {
@@ -183,7 +243,21 @@
     },
     "hostingPlanName": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "metadata": {
+        "description": "Enter the resource name for the new Elastic Premium plan. Choose its size in Hosting Plan SKU."
+      }
+    },
+    "hostingPlanSku": {
+      "type": "string",
+      "allowedValues": [
+        "EP1",
+        "EP2",
+        "EP3"
+      ],
+      "metadata": {
+        "description": "Select the size of the new Elastic Premium plan: EP1, EP2 or EP3."
+      }
     },
     "operatingSystem": {
       "type": "string",
@@ -204,18 +278,25 @@
     },
     "runtimeVersion": {
       "type": "string",
-      "minLength": 1,
-      "metadata": {
-        "description": "Approved supported runtime version, such as a Node major or .NET major.minor. No app source was provided; verify OS/runtime compatibility before deployment."
-      }
-    },
-    "hostingPlanSku": {
-      "type": "string",
       "allowedValues": [
-        "EP1",
-        "EP2",
-        "EP3"
-      ]
+        "10.0",
+        "11.0",
+        "22",
+        "24",
+        "3.11",
+        "3.12",
+        "3.13",
+        "3.14",
+        "8",
+        "11",
+        "17",
+        "21",
+        "25",
+        "7.6"
+      ],
+      "metadata": {
+        "description": "Select the language version for Worker Runtime: .NET isolated 10.0/11.0; Node 22/24; Python 3.11-3.14 (Linux only); Java 8/11/17/21/25; PowerShell 7.6. The Functions host stays on v4."
+      }
     },
     "minimumInstances": {
       "type": "int",
@@ -229,7 +310,11 @@
       "type": "bool"
     },
     "tags": {
-      "type": "object"
+      "type": "object",
+      "defaultValue": {},
+      "metadata": {
+        "description": "Optional resource tags. Omit if none are required by your organization."
+      }
     },
     "integrationSubnetResourceId": {
       "type": "string",
@@ -324,14 +409,16 @@
     },
     "existingStorageAccountResourceId": {
       "type": "string",
+      "defaultValue": "",
       "metadata": {
         "description": "Full existing approved dedicated Functions storage ID, or empty to create a new account. Existing account configuration is not changed."
       }
     },
     "storageAccountName": {
       "type": "string",
+      "defaultValue": "",
       "metadata": {
-        "description": "Explicit new account name; ignored when an existing storage ID is supplied."
+        "description": "Required only when creating storage. Enter a globally unique name (3-24 lowercase letters or digits)."
       }
     },
     "storageSkuName": {
@@ -354,15 +441,22 @@
     "contentShareName": {
       "type": "string",
       "minLength": 3,
-      "maxLength": 63
+      "maxLength": 63,
+      "metadata": {
+        "description": "Azure Files share mounted by the Premium app for its code and content. Use a dedicated, stable share name even when reusing an account."
+      }
     },
     "contentShareQuotaGiB": {
       "type": "int",
       "minValue": 1,
-      "maxValue": 5120
+      "maxValue": 5120,
+      "metadata": {
+        "description": "Maximum size in GiB for that content share (1-5120); this is not the storage account capacity."
+      }
     },
     "additionalStorageRoles": {
       "type": "array",
+      "defaultValue": [],
       "allowedValues": [
         "Storage Queue Data Contributor",
         "Storage Account Contributor"
@@ -397,19 +491,28 @@
     "authenticationTenantId": {
       "type": "string",
       "minLength": 36,
-      "maxLength": 36
+      "maxLength": 36,
+      "metadata": {
+        "description": "ID of the Entra tenant trusted to issue tokens for this API."
+      }
     },
     "authenticationClientId": {
       "type": "string",
       "minLength": 36,
-      "maxLength": 36
+      "maxLength": 36,
+      "metadata": {
+        "description": "Application (client) ID of the Function API registration, not the calling app or a client secret."
+      }
     },
     "allowedAudiences": {
       "type": "array",
       "items": {
         "type": "string"
       },
-      "minLength": 1
+      "minLength": 1,
+      "metadata": {
+        "description": "Accepted access-token audience (aud) values that identify this API. Use the audience issued for your API registration."
+      }
     },
     "allowedCallerApplicationIds": {
       "type": "array",
@@ -423,6 +526,7 @@
     },
     "existingApplicationInsightsResourceId": {
       "type": "string",
+      "defaultValue": "",
       "metadata": {
         "description": "Existing workspace-based Application Insights ARM ID, or empty for no app telemetry configuration. Central AMPLS/private ingestion is a platform prerequisite, not created here."
       }
@@ -437,7 +541,7 @@
     "storageParts": "[split(variables('existingStorageId'), '/')]",
     "storageSubscription": "[if(empty(variables('existingStorageId')), subscription().subscriptionId, variables('storageParts')[2])]",
     "storageResourceGroup": "[if(empty(variables('existingStorageId')), resourceGroup().name, variables('storageParts')[4])]",
-    "storageName": "[if(empty(variables('existingStorageId')), __bicep.checkedStorageName(parameters('storageAccountName')), variables('storageParts')[8])]",
+    "storageName": "[if(not(empty(variables('existingStorageId'))), variables('storageParts')[8], if(empty(parameters('storageAccountName')), fail('Supply storageAccountName to create an account, or existingStorageAccountResourceId to reuse one.'), __bicep.checkedStorageName(parameters('storageAccountName'))))]",
     "storageServices": [
       "blob",
       "file",
@@ -454,6 +558,32 @@
       "file": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').file, format('privatelink.file.{0}', variables('storageSuffix')))]",
       "queue": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').queue, format('privatelink.queue.{0}', variables('storageSuffix')))]",
       "table": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').table, format('privatelink.table.{0}', variables('storageSuffix')))]"
+    },
+    "_2.workerVersions": {
+      "dotnet-isolated": [
+        "10.0",
+        "11.0"
+      ],
+      "node": [
+        "22",
+        "24"
+      ],
+      "python": [
+        "3.11",
+        "3.12",
+        "3.13",
+        "3.14"
+      ],
+      "java": [
+        "8",
+        "11",
+        "17",
+        "21",
+        "25"
+      ],
+      "powershell": [
+        "7.6"
+      ]
     }
   },
   "resources": {
@@ -1020,7 +1150,7 @@
             "value": "[parameters('workerRuntime')]"
           },
           "runtimeVersion": {
-            "value": "[parameters('runtimeVersion')]"
+            "value": "[__bicep.checkedRuntimeVersion(parameters('operatingSystem'), parameters('workerRuntime'), parameters('runtimeVersion'))]"
           },
           "minimumInstances": {
             "value": "[parameters('minimumInstances')]"
@@ -1067,7 +1197,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.44.1.10279",
-              "templateHash": "2913524528715014835"
+              "templateHash": "13750469574133375351"
             }
           },
           "parameters": {
@@ -1136,7 +1266,6 @@
             "storageParts": "[split(parameters('storageAccountResourceId'), '/')]",
             "insightsParts": "[split(parameters('existingApplicationInsightsResourceId'), '/')]",
             "linux": "[equals(parameters('operatingSystem'), 'Linux')]",
-            "compatibleRuntime": "[or(variables('linux'), not(equals(parameters('workerRuntime'), 'python')))]",
             "approvedScale": "[and(greaterOrEquals(parameters('maximumInstances'), parameters('minimumInstances')), or(not(parameters('zoneRedundant')), greaterOrEquals(parameters('minimumInstances'), 2)))]"
           },
           "resources": [
@@ -1164,7 +1293,7 @@
               "name": "[parameters('name')]",
               "location": "[parameters('location')]",
               "tags": "[parameters('tags')]",
-              "kind": "[if(variables('compatibleRuntime'), if(variables('linux'), 'functionapp,linux', 'functionapp'), fail('Python Functions require Linux. Choose an approved compatible OS/runtime pair.'))]",
+              "kind": "[if(variables('linux'), 'functionapp,linux', 'functionapp')]",
               "identity": {
                 "type": "SystemAssigned"
               },
@@ -1190,6 +1319,7 @@
                   "linuxFxVersion": "[if(variables('linux'), format('{0}|{1}', toUpper(parameters('workerRuntime')), parameters('runtimeVersion')), null())]",
                   "netFrameworkVersion": "[if(and(not(variables('linux')), equals(parameters('workerRuntime'), 'dotnet-isolated')), format('v{0}', parameters('runtimeVersion')), null())]",
                   "javaVersion": "[if(and(not(variables('linux')), equals(parameters('workerRuntime'), 'java')), parameters('runtimeVersion'), null())]",
+                  "powerShellVersion": "[if(and(not(variables('linux')), equals(parameters('workerRuntime'), 'powershell')), parameters('runtimeVersion'), null())]",
                   "appSettings": "[concat(createArray(createObject('name', 'FUNCTIONS_EXTENSION_VERSION', 'value', '~4'), createObject('name', 'FUNCTIONS_WORKER_RUNTIME', 'value', parameters('workerRuntime')), createObject('name', 'AzureWebJobsStorage__credential', 'value', 'managedidentity'), createObject('name', 'AzureWebJobsStorage__blobServiceUri', 'value', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('storageParts')[2], variables('storageParts')[4]), 'Microsoft.Storage/storageAccounts', variables('storageParts')[8]), '2025-06-01').primaryEndpoints.blob), createObject('name', 'AzureWebJobsStorage__queueServiceUri', 'value', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('storageParts')[2], variables('storageParts')[4]), 'Microsoft.Storage/storageAccounts', variables('storageParts')[8]), '2025-06-01').primaryEndpoints.queue), createObject('name', 'AzureWebJobsStorage__tableServiceUri', 'value', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('storageParts')[2], variables('storageParts')[4]), 'Microsoft.Storage/storageAccounts', variables('storageParts')[8]), '2025-06-01').primaryEndpoints.table), createObject('name', 'WEBSITE_CONTENTSHARE', 'value', parameters('contentShareName')), createObject('name', 'WEBSITE_CONTENTAZUREFILECONNECTIONSTRING', 'value', format('DefaultEndpointsProtocol=https;AccountName={0};AccountKey={1};EndpointSuffix={2}', variables('storageParts')[8], listKeys(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('storageParts')[2], variables('storageParts')[4]), 'Microsoft.Storage/storageAccounts', variables('storageParts')[8]), '2025-06-01').keys[0].value, environment().suffixes.storage))), if(and(not(variables('linux')), equals(parameters('workerRuntime'), 'node')), createArray(createObject('name', 'WEBSITE_NODE_DEFAULT_VERSION', 'value', format('~{0}', parameters('runtimeVersion')))), createArray()), if(equals(parameters('workerRuntime'), 'powershell'), createArray(createObject('name', 'FUNCTIONS_WORKER_RUNTIME_VERSION', 'value', format('~{0}', parameters('runtimeVersion')))), createArray()), if(not(empty(parameters('existingApplicationInsightsResourceId'))), createArray(createObject('name', 'APPLICATIONINSIGHTS_CONNECTION_STRING', 'value', if(and(and(not(empty(reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('insightsParts')[2], variables('insightsParts')[4]), 'Microsoft.Insights/components', variables('insightsParts')[8]), '2020-02-02').WorkspaceResourceId)), equals(reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('insightsParts')[2], variables('insightsParts')[4]), 'Microsoft.Insights/components', variables('insightsParts')[8]), '2020-02-02').publicNetworkAccessForIngestion, 'Disabled')), equals(reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('insightsParts')[2], variables('insightsParts')[4]), 'Microsoft.Insights/components', variables('insightsParts')[8]), '2020-02-02').publicNetworkAccessForQuery, 'Disabled')), reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('insightsParts')[2], variables('insightsParts')[4]), 'Microsoft.Insights/components', variables('insightsParts')[8]), '2020-02-02').ConnectionString, fail('Existing Application Insights must be workspace-based with public ingestion/query disabled and a working central AMPLS private path.')))), createArray()))]"
                 }
               },

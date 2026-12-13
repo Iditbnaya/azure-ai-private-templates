@@ -1,31 +1,69 @@
 targetScope = 'resourceGroup'
 
 import { checkedResourceName, checkedStorageName, checkedResourceId } from '../bicep/modules-network-secured/deployment-functions.bicep'
-import { subnetId, zoneId } from './modules/input-validation.bicep'
+import { subnetId, zoneId, checkedRuntimeVersion } from './modules/input-validation.bicep'
 
-@description('Approved app, plan, vault and new storage region. Must match the existing integration VNet region.')
-@minLength(1)
+@description('Select the existing integration VNet region. Confirm Elastic Premium availability and quota for your subscription.')
+@allowed([
+  'australiaeast'
+  'brazilsouth'
+  'canadacentral'
+  'canadaeast'
+  'centralindia'
+  'centralus'
+  'eastasia'
+  'eastus'
+  'eastus2'
+  'francecentral'
+  'germanywestcentral'
+  'israelcentral'
+  'italynorth'
+  'japaneast'
+  'japanwest'
+  'koreacentral'
+  'northcentralus'
+  'northeurope'
+  'norwayeast'
+  'polandcentral'
+  'southafricanorth'
+  'southcentralus'
+  'southeastasia'
+  'southindia'
+  'spaincentral'
+  'swedencentral'
+  'switzerlandnorth'
+  'uaenorth'
+  'uksouth'
+  'ukwest'
+  'westeurope'
+  'westus'
+  'westus2'
+  'westus3'
+])
 param location string
 @minLength(2)
 @maxLength(60)
 param functionAppName string
+@description('Enter the resource name for the new Elastic Premium plan. Choose its size in Hosting Plan SKU.')
 @minLength(1)
 param hostingPlanName string
+@description('Select the size of the new Elastic Premium plan: EP1, EP2 or EP3.')
+@allowed(['EP1', 'EP2', 'EP3'])
+param hostingPlanSku string
 @allowed(['Windows', 'Linux'])
 param operatingSystem string
 @allowed(['dotnet-isolated', 'node', 'python', 'java', 'powershell'])
 param workerRuntime string
-@description('Approved supported runtime version, such as a Node major or .NET major.minor. No app source was provided; verify OS/runtime compatibility before deployment.')
-@minLength(1)
+@description('Select the language version for Worker Runtime: .NET isolated 10.0/11.0; Node 22/24; Python 3.11-3.14 (Linux only); Java 8/11/17/21/25; PowerShell 7.6. The Functions host stays on v4.')
+@allowed(['10.0', '11.0', '22', '24', '3.11', '3.12', '3.13', '3.14', '8', '11', '17', '21', '25', '7.6'])
 param runtimeVersion string
-@allowed(['EP1', 'EP2', 'EP3'])
-param hostingPlanSku string
 @minValue(1)
 param minimumInstances int
 @minValue(1)
 param maximumInstances int
 param zoneRedundant bool
-param tags object
+@description('Optional resource tags. Omit if none are required by your organization.')
+param tags object = {}
 
 @description('Full existing subnet ID, delegated to Microsoft.Web/serverFarms. This template does not modify the subnet.')
 @minLength(1)
@@ -62,22 +100,24 @@ param privateEndpointNames {
 }
 
 @description('Full existing approved dedicated Functions storage ID, or empty to create a new account. Existing account configuration is not changed.')
-param existingStorageAccountResourceId string
-@description('Explicit new account name; ignored when an existing storage ID is supplied.')
-param storageAccountName string
+param existingStorageAccountResourceId string = ''
+@description('Required only when creating storage. Enter a globally unique name (3-24 lowercase letters or digits).')
+param storageAccountName string = ''
 @allowed(['Standard_LRS', 'Standard_ZRS', 'Standard_GRS', 'Standard_RAGRS', 'Standard_GZRS', 'Standard_RAGZRS'])
 param storageSkuName string
 @description('Creation-only setting for new storage; when true also requires reused storage to have infrastructure encryption already enabled.')
 param storageRequireInfrastructureEncryption bool
+@description('Azure Files share mounted by the Premium app for its code and content. Use a dedicated, stable share name even when reusing an account.')
 @minLength(3)
 @maxLength(63)
 param contentShareName string
+@description('Maximum size in GiB for that content share (1-5120); this is not the storage account capacity.')
 @minValue(1)
 @maxValue(5120)
 param contentShareQuotaGiB int
 @description('Optional additional roles for the actual bindings. Queue triggers/Durable need Queue Data Contributor; Blob triggers also need Storage Account Contributor. Base host roles are always assigned.')
 @allowed(['Storage Queue Data Contributor', 'Storage Account Contributor'])
-param additionalStorageRoles array
+param additionalStorageRoles array = []
 @minLength(3)
 @maxLength(24)
 param keyVaultName string
@@ -89,19 +129,22 @@ param keyVaultSoftDeleteRetentionDays int
 @description('Grant the Function system identity Key Vault Secrets User. No secrets are provisioned by this template.')
 param grantKeyVaultSecretsUser bool
 
+@description('ID of the Entra tenant trusted to issue tokens for this API.')
 @minLength(36)
 @maxLength(36)
 param authenticationTenantId string
+@description('Application (client) ID of the Function API registration, not the calling app or a client secret.')
 @minLength(36)
 @maxLength(36)
 param authenticationClientId string
+@description('Accepted access-token audience (aud) values that identify this API. Use the audience issued for your API registration.')
 @minLength(1)
 param allowedAudiences string[]
 @description('Nonempty approved caller application/client IDs, including managed identity client IDs where appropriate. Not principal/object IDs.')
 @minLength(1)
 param allowedCallerApplicationIds string[]
 @description('Existing workspace-based Application Insights ARM ID, or empty for no app telemetry configuration. Central AMPLS/private ingestion is a platform prerequisite, not created here.')
-param existingApplicationInsightsResourceId string
+param existingApplicationInsightsResourceId string = ''
 
 var integrationId = subnetId(integrationSubnetResourceId)
 var endpointSubnetId = subnetId(privateEndpointSubnetResourceId)
@@ -111,7 +154,9 @@ var existingStorageId = checkedResourceId(existingStorageAccountResourceId, 'Mic
 var storageParts = split(existingStorageId, '/')
 var storageSubscription = empty(existingStorageId) ? subscription().subscriptionId : storageParts[2]
 var storageResourceGroup = empty(existingStorageId) ? resourceGroup().name : storageParts[4]
-var storageName = empty(existingStorageId) ? checkedStorageName(storageAccountName) : storageParts[8]
+var storageName = !empty(existingStorageId) ? storageParts[8] : (empty(storageAccountName)
+  ? fail('Supply storageAccountName to create an account, or existingStorageAccountResourceId to reuse one.')
+  : checkedStorageName(storageAccountName))
 var storageServices = ['blob', 'file', 'queue', 'table']
 var storageSuffix = environment().suffixes.storage
 var deploymentSuffix = uniqueString(resourceGroup().id, functionAppName)
@@ -213,7 +258,7 @@ module functionApp './modules/function-app.bicep' = if (deployFunctionApp) {
     planSkuName: hostingPlanSku
     operatingSystem: operatingSystem
     workerRuntime: workerRuntime
-    runtimeVersion: runtimeVersion
+    runtimeVersion: checkedRuntimeVersion(operatingSystem, workerRuntime, runtimeVersion)
     minimumInstances: minimumInstances
     maximumInstances: maximumInstances
     zoneRedundant: zoneRedundant

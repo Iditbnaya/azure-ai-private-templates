@@ -129,9 +129,35 @@ class FunctionInfrastructureTests(unittest.TestCase):
         self.assertIn("vaultEndpoint", dependencies)
         self.assertIn("functionApp", self.template["resources"]["storageRoles"]["dependsOn"])
         self.assertNotIn("condition", self.template["resources"]["storage"])
-        # Environment/architecture choices must be explicit, not guessed defaults.
-        for parameter in self.template["parameters"].values():
-            self.assertNotIn("defaultValue", parameter)
+
+    def test_only_optional_inputs_have_defaults(self):
+        defaults = {k: v["defaultValue"] for k, v in self.template["parameters"].items() if "defaultValue" in v}
+        self.assertEqual(defaults, {
+            "tags": {},
+            "existingStorageAccountResourceId": "",
+            "storageAccountName": "",
+            "additionalStorageRoles": [],
+            "existingApplicationInsightsResourceId": "",
+        })
+
+    def test_portal_runtime_choices_match_validated_worker_versions(self):
+        with tempfile.TemporaryDirectory(prefix=".test-", dir=INFRA) as folder:
+            path = Path(folder) / "runtime.bicepparam"
+            prefix = "using none\nimport { workerVersions, checkedRuntimeVersion } from '../modules/input-validation.bicep'\n"
+            path.write_text(prefix + "param result = flatten(map(items(workerVersions), w => "
+                            "map(w.value, v => checkedRuntimeVersion('Linux', w.key, v))))\n", encoding="utf-8")
+            result = run_bicep("build-params", path, "--stdout")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(set(parameter_value(result)), set(self.template["parameters"]["runtimeVersion"]["allowedValues"]))
+            for args, message in (
+                ("'Windows', 'python', '3.12'", "Python Functions require Linux"),
+                ("'Linux', 'node', '3.12'", "Invalid runtimeVersion for node"),
+            ):
+                with self.subTest(args=args):
+                    path.write_text(prefix + f"param result = checkedRuntimeVersion({args})\n", encoding="utf-8")
+                    result = run_bicep("build-params", path, "--stdout")
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(message, result.stderr)
 
     def test_subnet_and_dns_id_validation(self):
         vnet = "/subscriptions/<networkSub>/resourceGroups/<networkRg>/providers/Microsoft.Network/virtualNetworks/hub"
