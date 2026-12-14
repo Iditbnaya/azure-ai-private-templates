@@ -35,3 +35,5 @@ source-arm-templates/
 *.local.parameters.json
 infra/*.local.bicepparam
 infra/*.local.parameters.json
+/infra/function-template.local.md
+/functionppromp.md
