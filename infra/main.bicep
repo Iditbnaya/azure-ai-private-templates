@@ -82,8 +82,7 @@ param createPrivateDnsZoneGroups bool
 param manualPrivateEndpointApproval bool
 @description('False prepares storage, the private package container, vault and endpoints only. Upload the ready-to-run ZIP package and complete DNS/approvals before creating the Function App.')
 param deployFunctionApp bool
-@description('Storage services for which this template creates private endpoints: blob, queue, table. Omit a service only when an approved endpoint and private DNS for the selected storage account already work from the Function VNet. Use [] to manage no storage endpoints. Skipped endpoints and their DNS are not changed or validated.')
-@allowed(['blob', 'queue', 'table'])
+@description('Enter a JSON array of storage services whose private endpoints this template manages, for example ["blob", "queue", "table"], ["table"], or []. Only blob, queue and table are supported. Omit a service only when its approved endpoint and private DNS for the selected account already work from the Function VNet. Skipped endpoints and DNS are not changed or validated.')
 param storagePrivateEndpointServices string[] = ['blob', 'queue', 'table']
 @description('Full existing private DNS zone IDs. functionApp and keyVault are required; blob, queue and table are required only when selected in storagePrivateEndpointServices.')
 param privateDnsZoneResourceIds {
@@ -147,9 +146,11 @@ var storageSku = !empty(existingStorageId) ? '' : (empty(storageSkuName)
   ? fail('Select storageSkuName to create a new storage account, or supply existingStorageAccountResourceId to reuse one.')
   : storageSkuName)
 var packageBlobPath = checkedPackageBlobPath(deploymentPackageBlobPath)
-var storageServices = length(union(storagePrivateEndpointServices, [])) == length(storagePrivateEndpointServices)
-  ? storagePrivateEndpointServices
-  : fail('storagePrivateEndpointServices must not contain duplicate services.')
+var storageServices = empty(filter(storagePrivateEndpointServices, service => !contains(['blob', 'queue', 'table'], service)))
+  ? (length(union(storagePrivateEndpointServices, [])) == length(storagePrivateEndpointServices)
+      ? storagePrivateEndpointServices
+      : fail('storagePrivateEndpointServices must not contain duplicate services.'))
+  : fail('storagePrivateEndpointServices supports only blob, queue and table. Enter a JSON array such as ["table"] or [].')
 var storageSuffix = environment().suffixes.storage
 var deploymentSuffix = uniqueString(resourceGroup().id, functionAppName)
 var selectedEndpointNames = map(concat(['functionApp', 'keyVault'], storageServices), service => toLower(privateEndpointNames[?service] ?? ''))

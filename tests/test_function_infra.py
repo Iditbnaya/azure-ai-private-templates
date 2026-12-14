@@ -236,6 +236,10 @@ class FunctionInfrastructureTests(unittest.TestCase):
                         self.assertTrue(any(i.endswith(f"/privateEndpoints/replace-pe-{service}") for i in ids))
 
     def test_selective_storage_endpoints_and_required_inputs(self):
+        parameter = self.template["parameters"]["storagePrivateEndpointServices"]
+        self.assertEqual(parameter["type"], "array")
+        # Top-level allowedValues makes the portal submit a scalar dropdown value.
+        self.assertNotIn("allowedValues", parameter)
         example = (INFRA / "main.prod.bicepparam").read_text(encoding="utf-8").replace(
             "using './main.bicep'", "using '../main.bicep'"
         )
@@ -244,6 +248,8 @@ class FunctionInfrastructureTests(unittest.TestCase):
         cases = (
             ("skip-all", [], None, None),
             ("table-only", ["table"], None, None),
+            ("unsupported-service", ["file"], None, "supports only blob, queue and table"),
+            ("mixed-unsupported-service", ["blob", "invalid"], None, "supports only blob, queue and table"),
             ("missing-zone", ["table"], "zone", "Supply the existing private DNS zone ARM ID"),
             ("missing-name", ["table"], "name", "privateEndpointNames.table"),
             ("duplicate-service", ["table", "table"], None, "must not contain duplicate services"),

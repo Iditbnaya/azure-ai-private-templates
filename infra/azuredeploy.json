@@ -6,7 +6,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.44.1.10279",
-      "templateHash": "13735528474261985367"
+      "templateHash": "471418503305415110"
     }
   },
   "functions": [
@@ -388,13 +388,8 @@
         "queue",
         "table"
       ],
-      "allowedValues": [
-        "blob",
-        "queue",
-        "table"
-      ],
       "metadata": {
-        "description": "Storage services for which this template creates private endpoints: blob, queue, table. Omit a service only when an approved endpoint and private DNS for the selected storage account already work from the Function VNet. Use [] to manage no storage endpoints. Skipped endpoints and their DNS are not changed or validated."
+        "description": "Enter a JSON array of storage services whose private endpoints this template manages, for example [\"blob\", \"queue\", \"table\"], [\"table\"], or []. Only blob, queue and table are supported. Omit a service only when its approved endpoint and private DNS for the selected account already work from the Function VNet. Skipped endpoints and DNS are not changed or validated."
       }
     },
     "privateDnsZoneResourceIds": {
@@ -536,7 +531,7 @@
     "storageName": "[if(not(empty(variables('existingStorageId'))), variables('storageParts')[8], if(empty(parameters('storageAccountName')), fail('Supply storageAccountName to create an account, or existingStorageAccountResourceId to reuse one.'), __bicep.checkedStorageName(parameters('storageAccountName'))))]",
     "storageSku": "[if(not(empty(variables('existingStorageId'))), '', if(empty(parameters('storageSkuName')), fail('Select storageSkuName to create a new storage account, or supply existingStorageAccountResourceId to reuse one.'), parameters('storageSkuName')))]",
     "packageBlobPath": "[__bicep.checkedPackageBlobPath(parameters('deploymentPackageBlobPath'))]",
-    "storageServices": "[if(equals(length(union(parameters('storagePrivateEndpointServices'), createArray())), length(parameters('storagePrivateEndpointServices'))), parameters('storagePrivateEndpointServices'), fail('storagePrivateEndpointServices must not contain duplicate services.'))]",
+    "storageServices": "[if(empty(filter(parameters('storagePrivateEndpointServices'), lambda('service', not(contains(createArray('blob', 'queue', 'table'), lambdaVariables('service')))))), if(equals(length(union(parameters('storagePrivateEndpointServices'), createArray())), length(parameters('storagePrivateEndpointServices'))), parameters('storagePrivateEndpointServices'), fail('storagePrivateEndpointServices must not contain duplicate services.')), fail('storagePrivateEndpointServices supports only blob, queue and table. Enter a JSON array such as [\"table\"] or [].'))]",
     "storageSuffix": "[environment().suffixes.storage]",
     "deploymentSuffix": "[uniqueString(resourceGroup().id, parameters('functionAppName'))]",
     "selectedEndpointNames": "[map(concat(createArray('functionApp', 'keyVault'), variables('storageServices')), lambda('service', toLower(coalesce(tryGet(parameters('privateEndpointNames'), lambdaVariables('service')), ''))))]",

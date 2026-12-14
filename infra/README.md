@@ -151,6 +151,12 @@ permission for automatic target approval.
 
 ### Use existing storage private endpoints
 
+Enter **Storage Private Endpoint Services** as a JSON array, including brackets
+and double quotes: `["table"]`, not `table`. Use `[]` for no storage endpoint
+changes. If the portal shows a single-choice Blob/Queue/Table dropdown, it has
+an older template; open a fresh deployment using the corrected published
+template. The template validates supported services and rejects duplicates.
+
 The template does not adopt or update skipped endpoints. Before skipping a
 service, verify that its existing endpoint targets the **selected storage
 account**, has the matching service group (`blob`, `queue` or `table`), is
