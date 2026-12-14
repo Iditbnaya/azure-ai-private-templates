@@ -6,7 +6,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.44.1.10279",
-      "templateHash": "471418503305415110"
+      "templateHash": "17013465346123623182"
     }
   },
   "functions": [
@@ -534,7 +534,7 @@
     "storageServices": "[if(empty(filter(parameters('storagePrivateEndpointServices'), lambda('service', not(contains(createArray('blob', 'queue', 'table'), lambdaVariables('service')))))), if(equals(length(union(parameters('storagePrivateEndpointServices'), createArray())), length(parameters('storagePrivateEndpointServices'))), parameters('storagePrivateEndpointServices'), fail('storagePrivateEndpointServices must not contain duplicate services.')), fail('storagePrivateEndpointServices supports only blob, queue and table. Enter a JSON array such as [\"table\"] or [].'))]",
     "storageSuffix": "[environment().suffixes.storage]",
     "deploymentSuffix": "[uniqueString(resourceGroup().id, parameters('functionAppName'))]",
-    "selectedEndpointNames": "[map(concat(createArray('functionApp', 'keyVault'), variables('storageServices')), lambda('service', toLower(coalesce(tryGet(parameters('privateEndpointNames'), lambdaVariables('service')), ''))))]",
+    "selectedEndpointNames": "[map(concat(createArray('functionApp', 'keyVault'), variables('storageServices')), lambda('service', toLower(__bicep.checkedResourceName(coalesce(tryGet(parameters('privateEndpointNames'), lambdaVariables('service')), ''), format('privateEndpointNames.{0}', lambdaVariables('service'))))))]",
     "endpointNames": "[if(equals(length(union(variables('selectedEndpointNames'), createArray())), length(variables('selectedEndpointNames'))), parameters('privateEndpointNames'), fail('Private endpoint names for selected services must be distinct.'))]",
     "zones": {
       "functionApp": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').functionApp, 'privatelink.azurewebsites.net')]",

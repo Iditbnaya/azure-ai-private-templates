@@ -240,11 +240,6 @@ class FunctionInfrastructureTests(unittest.TestCase):
         self.assertEqual(parameter["type"], "array")
         # Top-level allowedValues makes the portal submit a scalar dropdown value.
         self.assertNotIn("allowedValues", parameter)
-        example = (INFRA / "main.prod.bicepparam").read_text(encoding="utf-8").replace(
-            "using './main.bicep'", "using '../main.bicep'"
-        )
-        for placeholder in ("<networkSubscriptionId>", "<dnsSubscriptionId>"):
-            example = example.replace(placeholder, "00000000-0000-0000-0000-000000000003")
         cases = (
             ("skip-all", [], None, None),
             ("table-only", ["table"], None, None),
@@ -255,6 +250,21 @@ class FunctionInfrastructureTests(unittest.TestCase):
             ("duplicate-service", ["table", "table"], None, "must not contain duplicate services"),
             ("duplicate-name", ["table"], "duplicate-name", "must be distinct"),
         )
+        self._check_storage_endpoint_cases(cases)
+
+    def test_storage_endpoint_review_regressions(self):
+        self._check_storage_endpoint_cases((
+            ("skip-all-with-app", [], "deploy-app", None),
+            ("missing-multiple-names", ["blob", "queue"], "multiple-names", "requires an explicit resource name"),
+            ("duplicate-name", ["table"], "duplicate-name", "must be distinct"),
+        ))
+
+    def _check_storage_endpoint_cases(self, cases):
+        example = (INFRA / "main.prod.bicepparam").read_text(encoding="utf-8").replace(
+            "using './main.bicep'", "using '../main.bicep'"
+        )
+        for placeholder in ("<networkSubscriptionId>", "<dnsSubscriptionId>"):
+            example = example.replace(placeholder, "00000000-0000-0000-0000-000000000003")
         with tempfile.TemporaryDirectory(prefix=".test-", dir=INFRA) as folder:
             for name, services, mutation, error in cases:
                 with self.subTest(name=name):
@@ -287,6 +297,10 @@ class FunctionInfrastructureTests(unittest.TestCase):
                         parameters = parameters.replace("  table: 'replace-pe-table'\n", "")
                     elif mutation == "duplicate-name":
                         parameters = parameters.replace("table: 'replace-pe-table'", "table: 'REPLACE-PE-VAULT'")
+                    elif mutation == "multiple-names":
+                        parameters = re.sub(r"^  (blob|queue): 'replace-pe-.*\n", "", parameters, flags=re.MULTILINE)
+                    elif mutation == "deploy-app":
+                        parameters = parameters.replace("param deployFunctionApp = false", "param deployFunctionApp = true")
                     path = Path(folder) / f"{name}.bicepparam"
                     path.write_text(parameters, encoding="utf-8")
                     result = run_bicep(
@@ -301,11 +315,16 @@ class FunctionInfrastructureTests(unittest.TestCase):
                         self.assertIn(error, result.stderr)
                         continue
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    resources = json.loads(path.with_suffix(".snapshot.json").read_text(encoding="utf-8"))["predictedResources"]
+                    snapshot = json.loads(path.with_suffix(".snapshot.json").read_text(encoding="utf-8"))
+                    resources = snapshot["predictedResources"]
                     endpoint_ids = [r["id"] for r in resources if "/privateEndpoints/" in r["id"]
                                     and "/privateDnsZoneGroups/" not in r["id"]]
-                    self.assertEqual({i.rsplit("/", 1)[-1] for i in endpoint_ids},
-                                     {"replace-pe-vault"} | {f"replace-pe-{s}" for s in services})
+                    expected = {"replace-pe-vault"} | {f"replace-pe-{s}" for s in services}
+                    if mutation == "deploy-app":
+                        expected.add("replace-pe-function")
+                        self.assertTrue(any(r["type"] == "Microsoft.Web/sites" for r in resources))
+                        self.assertEqual(snapshot["outputs"]["storagePrivateEndpointResourceIds"], [])
+                    self.assertEqual({i.rsplit("/", 1)[-1] for i in endpoint_ids}, expected)
                     for item in resources:
                         if "/privateEndpoints/" in item["id"]:
                             self.assertIn("/subscriptions/00000000-0000-0000-0000-000000000003/", item["id"])

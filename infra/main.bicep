@@ -153,7 +153,7 @@ var storageServices = empty(filter(storagePrivateEndpointServices, service => !c
   : fail('storagePrivateEndpointServices supports only blob, queue and table. Enter a JSON array such as ["table"] or [].')
 var storageSuffix = environment().suffixes.storage
 var deploymentSuffix = uniqueString(resourceGroup().id, functionAppName)
-var selectedEndpointNames = map(concat(['functionApp', 'keyVault'], storageServices), service => toLower(privateEndpointNames[?service] ?? ''))
+var selectedEndpointNames = map(concat(['functionApp', 'keyVault'], storageServices), service => toLower(checkedResourceName(privateEndpointNames[?service] ?? '', 'privateEndpointNames.${service}')))
 var endpointNames = length(union(selectedEndpointNames, [])) == length(selectedEndpointNames)
   ? privateEndpointNames
   : fail('Private endpoint names for selected services must be distinct.')
