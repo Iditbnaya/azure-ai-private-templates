@@ -61,16 +61,15 @@ Verify availability for your plan and OS before deployment.
 | Storage Account Name / Storage Sku Name | Only for new storage | Name and redundancy SKU of the new account. Leave both blank when reusing an account; its existing SKU is kept. |
 | Storage Require Infrastructure Encryption | Yes (true/false) | Adds a second encryption layer to **new** storage (recommended: `true`). It cannot be changed after creation. With `true`, reused storage must already have it enabled. |
 | Content Share Name | No | Azure Files share where the Premium plan stores the app code and content. Blank uses the lowercased Function App name. Keep it stable on reruns. |
-| Authentication Client Id | Yes | Application (client) ID of the Function API's Entra app registration. Callers must request tokens for this ID or `api://<clientId>`. It is not a caller ID or a secret. |
-| Allowed Caller Application Ids | No | Client IDs of applications allowed to call the API. Blank accepts any application with a valid token for this API. |
 | Existing Application Insights Resource Id | No | Blank means no Application Insights telemetry. To enable it, supply an existing private, workspace-based component. |
 
 Earlier portal fields were removed:
 
 - **Content Share Quota GiB**: the share uses Azure's default quota.
 - **Additional Storage Roles**: Storage Queue Data Contributor is always assigned. Storage Account Contributor, needed only for blob triggers, must be granted separately after review.
-- **Authentication Tenant Id**: the deployment tenant is used.
-- **Allowed Audiences**: these are derived from the Client Id.
+- **Authentication Client Id / Authentication Tenant Id / Allowed Audiences /
+  Allowed Caller Application Ids**: incoming API authentication is configured
+  separately after infrastructure deployment.
 
 | Resource | Behavior |
 |---|---|
@@ -214,23 +213,22 @@ destinations. An all-traffic flag creates neither routes nor internet egress.
 
 ## Authentication, monitoring and code deployment
 
-Entra authentication is enforced: unauthenticated callers get HTTP 401.
+Incoming API authentication is deferred. This template does not configure
+App Service Authentication (Easy Auth), create an app registration or require
+an authentication client ID. Configure Entra authentication and authorization
+separately before using the Function API, including its trusted tenant, API
+registration, accepted token audiences and permitted callers.
 
-| Input | What it controls |
-|---|---|
-| Authentication Client Id (required) | Which app registration represents the Function API. Tokens must be issued for this client ID or `api://<clientId>`. This is not a caller ID or a secret. |
-| Allowed Caller Application Ids (optional) | Which client applications may call the API. Use application/client IDs, not principal/object IDs. Empty accepts any application that obtains a valid token for this API. |
+Private Endpoint alone is not authentication: on a new app, this template
+does not enforce an Entra token or HTTP 401 for unauthenticated private callers.
+Function-level keys/authLevel and Easy Auth are separate layers; configure and
+test the intended application behavior before deploying usable endpoints.
+The system-assigned managed identity and its Storage/Key Vault roles are
+unchanged; they control outbound data access, not incoming API callers.
 
-The deployment tenant is the trusted token issuer, so deploy in the tenant that
-owns the API registration. If the caller list is empty, restrict access through
-the API registration, for example by requiring app-role assignment.
-
-No app registration or client secret is created. Configure token acquisition,
-consent/app roles and application authorization for the actual callers.
-The issuer is tenant-specific Entra v2.0; configure the API registration and
-callers to request compatible v2 access tokens for one of the accepted audiences.
-Private Endpoint alone is not authentication. Function-level keys/authLevel
-and Easy Auth are separate layers; agree the application behavior explicitly.
+No `authsettingsV2` resource is managed by this template. Incremental reruns
+do not remove existing authentication or overwrite authentication added
+separately later. Existing authentication must be changed separately if needed.
 
 FTP and both SCM/FTP basic publishing credentials are disabled. Use an approved
 Entra-authenticated publishing method with a private-network-connected runner.
@@ -294,8 +292,9 @@ Verify from actual private clients and the publishing runner:
 
 - Endpoint connections are approved; app and SCM hostnames resolve to their PE,
   and storage/vault hostnames resolve through the hub to the intended PEs.
-- HTTPS app/SCM and storage/vault access work privately; unauthorized callers
-  and public-network requests fail. Approved Entra tokens pass authorization.
+- HTTPS app/SCM and storage/vault access work privately; public-network requests
+  fail. After separately configuring incoming API authentication, verify that
+  unauthorized callers fail and approved Entra tokens pass authorization.
 - Content mount, host startup, restart and code publishing work without public
   access, publishing passwords or validation-skip flags.
 - Each real trigger/binding and Durable workflow, if present, works with its

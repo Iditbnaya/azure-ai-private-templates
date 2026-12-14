@@ -12,10 +12,6 @@ param integrationSubnetResourceId string
 param routeAllOutboundTraffic bool
 param storageAccountResourceId string
 param contentShareName string
-param authenticationTenantId string
-param authenticationClientId string
-param allowedAudiences array
-param allowedCallerApplicationIds array
 param existingApplicationInsightsResourceId string
 param tags object
 
@@ -127,39 +123,6 @@ resource ftpPublishing 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2
   name: 'ftp'
   properties: {
     allow: false
-  }
-}
-
-resource authentication 'Microsoft.Web/sites/config@2025-03-01' = {
-  parent: app
-  name: 'authsettingsV2'
-  properties: {
-    platform: {
-      enabled: true
-      runtimeVersion: '~1'
-    }
-    globalValidation: {
-      requireAuthentication: true
-      unauthenticatedClientAction: 'Return401'
-    }
-    identityProviders: {
-      azureActiveDirectory: {
-        enabled: true
-        registration: {
-          clientId: authenticationClientId
-          openIdIssuer: '${environment().authentication.loginEndpoint}${authenticationTenantId}/v2.0'
-        }
-        validation: {
-          allowedAudiences: allowedAudiences
-          defaultAuthorizationPolicy: {
-            allowedApplications: allowedCallerApplicationIds
-          }
-        }
-      }
-    }
-    httpSettings: {
-      requireHttps: true
-    }
   }
 }
 

@@ -6,7 +6,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.44.1.10279",
-      "templateHash": "1632028819600327901"
+      "templateHash": "5816880993628033556"
     }
   },
   "functions": [
@@ -489,24 +489,6 @@
       "type": "bool",
       "metadata": {
         "description": "Grant the Function system identity Key Vault Secrets User. No secrets are provisioned by this template."
-      }
-    },
-    "authenticationClientId": {
-      "type": "string",
-      "minLength": 36,
-      "maxLength": 36,
-      "metadata": {
-        "description": "Application (client) ID of the Function API registration in this tenant. Tokens for this ID or api://<this ID> are accepted. Not a caller ID or a client secret."
-      }
-    },
-    "allowedCallerApplicationIds": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "defaultValue": [],
-      "metadata": {
-        "description": "Optional caller application/client IDs, including managed identity client IDs; not principal/object IDs. Leave empty to accept any application with a valid token for this API."
       }
     },
     "existingApplicationInsightsResourceId": {
@@ -1151,21 +1133,6 @@
           "contentShareName": {
             "value": "[variables('contentShare')]"
           },
-          "authenticationTenantId": {
-            "value": "[tenant().tenantId]"
-          },
-          "authenticationClientId": {
-            "value": "[parameters('authenticationClientId')]"
-          },
-          "allowedAudiences": {
-            "value": [
-              "[parameters('authenticationClientId')]",
-              "[format('api://{0}', parameters('authenticationClientId'))]"
-            ]
-          },
-          "allowedCallerApplicationIds": {
-            "value": "[parameters('allowedCallerApplicationIds')]"
-          },
           "existingApplicationInsightsResourceId": {
             "value": "[__bicep.checkedResourceId(parameters('existingApplicationInsightsResourceId'), 'Microsoft.Insights/components')]"
           },
@@ -1180,7 +1147,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.44.1.10279",
-              "templateHash": "13750469574133375351"
+              "templateHash": "5229510274215480832"
             }
           },
           "parameters": {
@@ -1225,18 +1192,6 @@
             },
             "contentShareName": {
               "type": "string"
-            },
-            "authenticationTenantId": {
-              "type": "string"
-            },
-            "authenticationClientId": {
-              "type": "string"
-            },
-            "allowedAudiences": {
-              "type": "array"
-            },
-            "allowedCallerApplicationIds": {
-              "type": "array"
             },
             "existingApplicationInsightsResourceId": {
               "type": "string"
@@ -1327,42 +1282,6 @@
               "name": "[format('{0}/{1}', parameters('name'), 'ftp')]",
               "properties": {
                 "allow": false
-              },
-              "dependsOn": [
-                "[resourceId('Microsoft.Web/sites', parameters('name'))]"
-              ]
-            },
-            {
-              "type": "Microsoft.Web/sites/config",
-              "apiVersion": "2025-03-01",
-              "name": "[format('{0}/{1}', parameters('name'), 'authsettingsV2')]",
-              "properties": {
-                "platform": {
-                  "enabled": true,
-                  "runtimeVersion": "~1"
-                },
-                "globalValidation": {
-                  "requireAuthentication": true,
-                  "unauthenticatedClientAction": "Return401"
-                },
-                "identityProviders": {
-                  "azureActiveDirectory": {
-                    "enabled": true,
-                    "registration": {
-                      "clientId": "[parameters('authenticationClientId')]",
-                      "openIdIssuer": "[format('{0}{1}/v2.0', environment().authentication.loginEndpoint, parameters('authenticationTenantId'))]"
-                    },
-                    "validation": {
-                      "allowedAudiences": "[parameters('allowedAudiences')]",
-                      "defaultAuthorizationPolicy": {
-                        "allowedApplications": "[parameters('allowedCallerApplicationIds')]"
-                      }
-                    }
-                  }
-                },
-                "httpSettings": {
-                  "requireHttps": true
-                }
               },
               "dependsOn": [
                 "[resourceId('Microsoft.Web/sites', parameters('name'))]"

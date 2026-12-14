@@ -122,12 +122,6 @@ param keyVaultSoftDeleteRetentionDays int
 @description('Grant the Function system identity Key Vault Secrets User. No secrets are provisioned by this template.')
 param grantKeyVaultSecretsUser bool
 
-@description('Application (client) ID of the Function API registration in this tenant. Tokens for this ID or api://<this ID> are accepted. Not a caller ID or a client secret.')
-@minLength(36)
-@maxLength(36)
-param authenticationClientId string
-@description('Optional caller application/client IDs, including managed identity client IDs; not principal/object IDs. Leave empty to accept any application with a valid token for this API.')
-param allowedCallerApplicationIds string[] = []
 @description('Optional. Leave blank for no Application Insights telemetry. To enable it, enter the resource ID of an existing workspace-based component with public ingestion/query disabled and private access through AMPLS.')
 param existingApplicationInsightsResourceId string = ''
 
@@ -254,10 +248,6 @@ module functionApp './modules/function-app.bicep' = if (deployFunctionApp) {
     routeAllOutboundTraffic: routeAllOutboundTraffic
     storageAccountResourceId: storage.outputs.resourceId
     contentShareName: contentShare
-    authenticationTenantId: tenant().tenantId
-    authenticationClientId: authenticationClientId
-    allowedAudiences: [authenticationClientId, 'api://${authenticationClientId}']
-    allowedCallerApplicationIds: allowedCallerApplicationIds
     existingApplicationInsightsResourceId: checkedResourceId(
       existingApplicationInsightsResourceId,
       'Microsoft.Insights/components'

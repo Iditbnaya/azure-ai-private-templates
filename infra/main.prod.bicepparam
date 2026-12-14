@@ -52,10 +52,6 @@ param keyVaultSkuName = 'standard'
 param keyVaultSoftDeleteRetentionDays = 90
 param grantKeyVaultSecretsUser = true
 
-// These are Entra app/client IDs, not client secrets or principal/object IDs.
-// The deployment tenant is trusted; tokens for <clientId> or api://<clientId> are accepted.
-param authenticationClientId = '00000000-0000-0000-0000-000000000001'
-// Optional: omit to accept any application with a valid token for this API.
-param allowedCallerApplicationIds = ['00000000-0000-0000-0000-000000000002']
+// Configure incoming API authentication separately before using the Function.
 // Omit existingApplicationInsightsResourceId for no telemetry integration.
 // To enable it, supply the ARM ID of an approved private workspace-based component.

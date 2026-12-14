@@ -68,19 +68,22 @@ class FunctionInfrastructureTests(unittest.TestCase):
         policies = [r for r in template_resources(self.app) if r["type"].endswith("/basicPublishingCredentialsPolicies")]
         self.assertEqual(len(policies), 2)
         self.assertTrue(all(r["properties"]["allow"] is False for r in policies))
-        auth = resource(self.app, "Microsoft.Web/sites/config")["properties"]
-        self.assertTrue(auth["platform"]["enabled"])
-        self.assertTrue(auth["globalValidation"]["requireAuthentication"])
-        self.assertEqual(auth["globalValidation"]["unauthenticatedClientAction"], "Return401")
-        allowed = auth["identityProviders"]["azureActiveDirectory"]["validation"]
-        self.assertEqual(allowed["allowedAudiences"], "[parameters('allowedAudiences')]")
-        self.assertEqual(allowed["defaultAuthorizationPolicy"]["allowedApplications"], "[parameters('allowedCallerApplicationIds')]")
+
+    def test_incoming_authentication_is_managed_separately(self):
+        for template in (self.template, self.app):
+            for name in (
+                "authenticationClientId", "authenticationTenantId",
+                "allowedAudiences", "allowedCallerApplicationIds",
+            ):
+                self.assertNotIn(name, template["parameters"])
+        self.assertFalse(any(
+            item["type"] == "Microsoft.Web/sites/config"
+            and "authsettings" in item["name"].lower()
+            for item in all_resources(self.template)
+        ))
         inputs = self.template["resources"]["functionApp"]["properties"]["parameters"]
-        self.assertEqual(inputs["authenticationTenantId"]["value"], "[tenant().tenantId]")
-        self.assertEqual(inputs["allowedAudiences"]["value"], [
-            "[parameters('authenticationClientId')]",
-            "[format('api://{0}', parameters('authenticationClientId'))]",
-        ])
+        self.assertNotIn("authenticationClientId", inputs)
+        self.assertNotIn("allowedCallerApplicationIds", inputs)
 
     def test_private_storage_content_and_routing(self):
         app = resource(self.app, "Microsoft.Web/sites")["properties"]
@@ -145,7 +148,6 @@ class FunctionInfrastructureTests(unittest.TestCase):
             "storageAccountName": "",
             "storageSkuName": "",
             "contentShareName": "",
-            "allowedCallerApplicationIds": [],
             "existingApplicationInsightsResourceId": "",
         })
 
