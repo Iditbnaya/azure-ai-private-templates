@@ -23,6 +23,10 @@ param manualPrivateEndpointApproval = false
 // Start with false if platform-owned DNS or endpoint approvals are not ready.
 // App-specific outputs are intentionally empty in this preparation-only pass.
 param deployFunctionApp = false
+// Default: create all three storage endpoints. For existing approved Blob/Queue
+// endpoints use ['table']; use [] only when all three private paths already work.
+// Remove the names and DNS IDs for skipped services from the objects below.
+param storagePrivateEndpointServices = ['blob', 'queue', 'table']
 param privateDnsZoneResourceIds = {
   functionApp: '/subscriptions/<dnsSubscriptionId>/resourceGroups/<dnsResourceGroup>/providers/Microsoft.Network/privateDnsZones/privatelink.azurewebsites.net'
   keyVault: '/subscriptions/<dnsSubscriptionId>/resourceGroups/<dnsResourceGroup>/providers/Microsoft.Network/privateDnsZones/privatelink.vaultcore.azure.net'

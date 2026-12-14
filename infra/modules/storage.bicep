@@ -40,7 +40,7 @@ resource account 'Microsoft.Storage/storageAccounts@2025-06-01' existing = {
 
 var existingAccountApproved = !useExisting
   ? true
-  : account.kind == 'StorageV2' && account.properties.publicNetworkAccess == 'Disabled' && account.properties.allowBlobPublicAccess == false && account.properties.supportsHttpsTrafficOnly == true && account.properties.minimumTlsVersion == 'TLS1_2' && account.properties.allowSharedKeyAccess == false && (!requireInfrastructureEncryption || account.properties.encryption.requireInfrastructureEncryption == true)
+  : account.kind == 'StorageV2' && account.properties.publicNetworkAccess == 'Disabled' && account.properties.allowBlobPublicAccess == false && account.properties.supportsHttpsTrafficOnly == true && account.properties.minimumTlsVersion == 'TLS1_2' && account.properties.allowSharedKeyAccess == false && (!requireInfrastructureEncryption || (account.properties.encryption.?requireInfrastructureEncryption ?? false))
 
 resource packageContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2025-06-01' = {
   name: '${name}/default/${first(split(deploymentPackageBlobPath, '/'))}'

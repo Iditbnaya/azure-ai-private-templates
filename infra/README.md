@@ -58,7 +58,10 @@ Verify availability for your plan and OS before deployment.
 | Hosting Plan Sku | Yes | Size of that plan: EP1 (1 vCPU, 3.5 GB), EP2 (2 vCPU, 7 GB) or EP3 (4 vCPU, 14 GB) per instance. |
 | Runtime Version | Yes | Language version for the selected Worker Runtime (see the table above). The Functions host stays on v4. |
 | Tags | No | Resource tags. Leave `{}` unless your organization requires tags. |
+| Storage Private Endpoint Services | No | Services whose endpoints this template manages. Default: `["blob", "queue", "table"]`. Use `["table"]` when Blob/Queue endpoints already work, or `[]` when all three already work. Skipped endpoints and DNS remain externally managed and are not validated. |
 | Create Private Dns Zone Groups | Yes (Yes/No) | **Yes** links each private endpoint to the existing DNS zones supplied in this template, and Azure maintains their records. **No** means your network team or Azure Policy manages those records. Private DNS must work either way, and the zone IDs are still required. |
+| Private Dns Zone Resource Ids | Yes | Object with `functionApp` and `keyVault` zone IDs, plus only the storage services selected above. Zone IDs for skipped services can be omitted. |
+| Private Endpoint Names | Yes | Object with `functionApp` and `keyVault` names, plus only selected storage services. Names for managed endpoints must be distinct; do not reuse an endpoint name connected to a different target. |
 | Existing Storage Account Resource Id | No | Blank creates new storage. To reuse an approved account, enter its full resource ID; its settings are not changed. |
 | Storage Account Name / Storage Sku Name | Only for new storage | Name and redundancy SKU of the new account. Leave both blank when reusing an account; its existing SKU is kept. |
 | Storage Require Infrastructure Encryption | Yes (true/false) | Adds a second encryption layer to **new** storage (recommended: `true`). It cannot be changed after creation. With `true`, reused storage must already have it enabled. |
@@ -78,8 +81,8 @@ Earlier portal fields were removed:
 | Elastic Premium plan and Function App | New plan/app, system-assigned identity, HTTPS/TLS 1.2, public network access disabled. |
 | Host/package storage | New key-disabled StorageV2 account or approved existing account, with the private Blob container selected by `deploymentPackageBlobPath`. Existing account settings are never changed; the selected container is created or reconciled with anonymous access disabled. |
 | Key Vault | New RBAC-enabled vault; public access disabled, no network bypass, soft delete and purge protection enabled. No secrets are created. |
-| Private endpoints | Five: Function `sites`, vault `vault`, and storage `blob`, `queue`, `table`. There is no Azure Files endpoint. The three storage endpoints support package retrieval and common host/binding services; review their cost. |
-| Private DNS zone groups | Optional associations to the five existing zones supplied by full ARM ID. Does not create zones or VNet links. |
+| Private endpoints | By default five: Function `sites`, vault `vault`, and storage `blob`, `queue`, `table`. `storagePrivateEndpointServices` selects which storage endpoints to create/manage; others remain externally managed. There is no Azure Files endpoint. |
+| Private DNS zone groups | Optional associations for endpoints managed by this template, using existing zones supplied by full ARM ID. Skipped storage services get no zone groups or DNS changes. Does not create zones or VNet links. |
 | Role assignments | Storage Blob Data Owner, Queue Data Contributor and Table Data Contributor on the Functions storage account; optional Key Vault Secrets User. No unrelated downstream-service roles. |
 | Application Insights | Optionally references an existing workspace-based resource. Does not create or alter Insights, Log Analytics, AMPLS, monitoring endpoints or monitoring DNS. |
 
@@ -123,7 +126,8 @@ subnet delegation/free addresses, supported PE policies, peering/routing,
 return paths, endpoint approvals and working hub DNS forwarding/resolution.
 The DNS zone's RG location does not make private DNS regional.
 
-Supply existing zone IDs for:
+Supply existing zone IDs for Function and Key Vault, and for each storage
+service selected in `storagePrivateEndpointServices`:
 
 - `privatelink.azurewebsites.net`
 - `privatelink.vaultcore.azure.net`
@@ -145,6 +149,49 @@ With `false`, the platform team must provide the records or zone groups.
 `manualPrivateEndpointApproval = true` sends requests instead of assuming
 permission for automatic target approval.
 
+### Use existing storage private endpoints
+
+The template does not adopt or update skipped endpoints. Before skipping a
+service, verify that its existing endpoint targets the **selected storage
+account**, has the matching service group (`blob`, `queue` or `table`), is
+approved, and has working private DNS and routing from the Function's
+integration VNet. An endpoint in another VNet is sufficient only when that
+private path actually works. Endpoint existence alone is not validation.
+Skip selection is explicit; it does not switch public access on.
+
+For existing Blob and Queue endpoints with no confirmed Table endpoint, enter
+`["table"]` in **Storage Private Endpoint Services** and provide `functionApp`,
+`keyVault` and `table` entries in both name and DNS objects. Azure Files
+endpoints do not replace Table endpoints; this template uses no Files service.
+
+If **all three** storage paths already work, enter `[]`. Then the two objects
+can contain only Function and Key Vault:
+
+```json
+{
+  "functionApp": "replace-pe-function",
+  "keyVault": "replace-pe-keyvault"
+}
+```
+
+```json
+{
+  "functionApp": "/subscriptions/<dnsSubscriptionId>/resourceGroups/<dnsResourceGroup>/providers/Microsoft.Network/privateDnsZones/privatelink.azurewebsites.net",
+  "keyVault": "/subscriptions/<dnsSubscriptionId>/resourceGroups/<dnsResourceGroup>/providers/Microsoft.Network/privateDnsZones/privatelink.vaultcore.azure.net"
+}
+```
+
+The first object is **Private Endpoint Names**; the second is **Private Dns
+Zone Resource Ids**. Replace the illustrative names/IDs with reviewed values.
+Omitted storage fields are not read or required. A selected service must have
+both its name and zone ID even when `createPrivateDnsZoneGroups = false`.
+The output `storagePrivateEndpointResourceIds` contains only endpoints managed
+by this deployment, in selection order, or `[]` when none are selected.
+Removing a service from a later Incremental deployment does not delete an
+endpoint created by an earlier deployment. Keep its ownership and DNS managed
+separately. Skipping endpoints does not skip storage policy validation, package
+container creation or managed-identity role assignments.
+
 ## Private storage and deployment ordering
 
 Leave **Existing Storage Account Resource Id** blank and provide **Storage
@@ -161,6 +208,10 @@ and uses the explicitly selected infrastructure-encryption policy. Encryption
 cannot be toggled after creation. Existing storage must already be StorageV2,
 disable public/anonymous access and shared-key access, require HTTPS/TLS 1.2,
 and satisfy the requested infrastructure-encryption requirement.
+If Azure omits `requireInfrastructureEncryption` from an existing account's
+response, it is treated as not enabled. Such an account fails the policy check
+when **Storage Require Infrastructure Encryption** is `true`; selecting `false`
+does not disable normal storage encryption or relax other policy checks.
 The template rejects noncompliant existing storage; it does not repair it.
 Use dedicated PROD storage or obtain owner approval for its package container, endpoints
 and scoped role assignments. Preserve the same names and IDs on reruns.
@@ -189,7 +240,8 @@ read locally or written by this template.
 Use the preparation pass when DNS/approvals are platform-managed:
 
 1. Review/approve a what-if with `deployFunctionApp = false`; this prepares
-   storage, its private package container, vault and their four private endpoints. Function
+   storage, its private package container, vault and the selected endpoints
+   (four by default: vault plus Blob/Queue/Table). Function
    outputs are intentionally empty because no app was requested in this pass.
 2. Obtain endpoint approvals and verify private storage/vault DNS and network
    reachability from the integration network. Complete platform-managed zone
@@ -197,7 +249,8 @@ Use the preparation pass when DNS/approvals are platform-managed:
    upload the ready-to-run ZIP to `deploymentPackageUrl` using an authorized
    Entra identity from a private-network-connected runner.
 3. Review another what-if with `deployFunctionApp = true`. Storage/vault
-   endpoint modules finish before app creation. Then the system identity gets
+   endpoint modules finish before app creation; skipped endpoints have no
+   deployment dependency and must already be ready. Then the system identity gets
    its roles and the Function endpoint is provisioned. Finish its approval/DNS.
 4. Wait for RBAC propagation, restart if the initial package fetch failed, and
    sync triggers. Verify package retrieval and host startup. Initial package or

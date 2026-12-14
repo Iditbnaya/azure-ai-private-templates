@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -129,6 +130,21 @@ class FunctionInfrastructureTests(unittest.TestCase):
                 self.assertNotIn("listKeys", json.dumps(output))
                 self.assertNotIn("ConnectionString", json.dumps(output))
 
+    def test_existing_storage_encryption_flag_can_be_absent(self):
+        container = resource(self.storage, "Microsoft.Storage/storageAccounts/blobServices/containers")
+        for expression in (
+            container["properties"]["publicAccess"],
+            self.storage["outputs"]["resourceId"]["value"],
+        ):
+            with self.subTest(expression=expression):
+                self.assertNotIn(".encryption.requireInfrastructureEncryption", expression)
+                self.assertIn(
+                    "or(not(parameters('requireInfrastructureEncryption')), coalesce(tryGet("
+                    "reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), "
+                    "'2025-06-01').encryption, 'requireInfrastructureEncryption'), false()))",
+                    expression,
+                )
+
     def test_cross_subscription_endpoints_and_dns_ownership(self):
         for name in ("storageEndpoints", "vaultEndpoint", "functionEndpoint"):
             module = self.template["resources"][name]
@@ -176,6 +192,7 @@ class FunctionInfrastructureTests(unittest.TestCase):
         defaults = {k: v["defaultValue"] for k, v in self.template["parameters"].items() if "defaultValue" in v}
         self.assertEqual(defaults, {
             "tags": {},
+            "storagePrivateEndpointServices": ["blob", "queue", "table"],
             "existingStorageAccountResourceId": "",
             "storageAccountName": "",
             "storageSkuName": "",
@@ -215,6 +232,79 @@ class FunctionInfrastructureTests(unittest.TestCase):
                     self.assertFalse(any(i.endswith("/storageAccounts/replacefunctionstorage") for i in ids))
                     self.assertIn(f"{existing}/blobServices/default/containers/function-packages", ids)
                     self.assertFalse(any("/fileServices/" in i for i in ids))
+                    for service in ("blob", "queue", "table"):
+                        self.assertTrue(any(i.endswith(f"/privateEndpoints/replace-pe-{service}") for i in ids))
+
+    def test_selective_storage_endpoints_and_required_inputs(self):
+        example = (INFRA / "main.prod.bicepparam").read_text(encoding="utf-8").replace(
+            "using './main.bicep'", "using '../main.bicep'"
+        )
+        for placeholder in ("<networkSubscriptionId>", "<dnsSubscriptionId>"):
+            example = example.replace(placeholder, "00000000-0000-0000-0000-000000000003")
+        cases = (
+            ("skip-all", [], None, None),
+            ("table-only", ["table"], None, None),
+            ("missing-zone", ["table"], "zone", "Supply the existing private DNS zone ARM ID"),
+            ("missing-name", ["table"], "name", "privateEndpointNames.table"),
+            ("duplicate-service", ["table", "table"], None, "must not contain duplicate services"),
+            ("duplicate-name", ["table"], "duplicate-name", "must be distinct"),
+        )
+        with tempfile.TemporaryDirectory(prefix=".test-", dir=INFRA) as folder:
+            for name, services, mutation, error in cases:
+                with self.subTest(name=name):
+                    parameters = example.replace(
+                        "param storagePrivateEndpointServices = ['blob', 'queue', 'table']",
+                        "param storagePrivateEndpointServices = [" + ", ".join(f"'{s}'" for s in services) + "]",
+                    )
+                    parameters = re.sub(
+                        r"^  (blob|queue|table):.*\n",
+                        lambda match: match.group(0) if match.group(1) in services else "",
+                        parameters,
+                        flags=re.MULTILINE,
+                    )
+                    if mutation == "zone":
+                        parameters = re.sub(r"^  table: '/subscriptions/.*\n", "", parameters, flags=re.MULTILINE)
+                        # Snapshot leaves environment().suffixes.storage unresolved.
+                        probe = dict(self.template, variables=dict(
+                            self.template["variables"], storageSuffix="core.windows.net",
+                        ), resources={
+                            "zoneProbe": {
+                                "type": "Microsoft.Network/privateDnsZones",
+                                "apiVersion": "2024-06-01",
+                                "name": "[last(split(variables('zones').table, '/'))]",
+                                "location": "global",
+                            },
+                        }, outputs={})
+                        (Path(folder) / "zones.json").write_text(json.dumps(probe), encoding="utf-8")
+                        parameters = parameters.replace("using '../main.bicep'", "using './zones.json'")
+                    elif mutation == "name":
+                        parameters = parameters.replace("  table: 'replace-pe-table'\n", "")
+                    elif mutation == "duplicate-name":
+                        parameters = parameters.replace("table: 'replace-pe-table'", "table: 'REPLACE-PE-VAULT'")
+                    path = Path(folder) / f"{name}.bicepparam"
+                    path.write_text(parameters, encoding="utf-8")
+                    result = run_bicep(
+                        "snapshot", path,
+                        "--subscription-id", "00000000-0000-0000-0000-000000000001",
+                        "--tenant-id", "00000000-0000-0000-0000-000000000002",
+                        "--resource-group", "rg-offline", "--location", "swedencentral",
+                        "--deployment-name", "offline-check",
+                    )
+                    if error:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn(error, result.stderr)
+                        continue
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    resources = json.loads(path.with_suffix(".snapshot.json").read_text(encoding="utf-8"))["predictedResources"]
+                    endpoint_ids = [r["id"] for r in resources if "/privateEndpoints/" in r["id"]
+                                    and "/privateDnsZoneGroups/" not in r["id"]]
+                    self.assertEqual({i.rsplit("/", 1)[-1] for i in endpoint_ids},
+                                     {"replace-pe-vault"} | {f"replace-pe-{s}" for s in services})
+                    for item in resources:
+                        if "/privateEndpoints/" in item["id"]:
+                            self.assertIn("/subscriptions/00000000-0000-0000-0000-000000000003/", item["id"])
+                    for service in {"blob", "queue", "table"} - set(services):
+                        self.assertNotIn(f"privatelink.{service}.", json.dumps(resources))
 
     def test_package_path_validation_rejects_urls_and_credentials(self):
         cases = (

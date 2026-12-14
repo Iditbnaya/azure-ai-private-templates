@@ -82,19 +82,24 @@ param createPrivateDnsZoneGroups bool
 param manualPrivateEndpointApproval bool
 @description('False prepares storage, the private package container, vault and endpoints only. Upload the ready-to-run ZIP package and complete DNS/approvals before creating the Function App.')
 param deployFunctionApp bool
+@description('Storage services for which this template creates private endpoints: blob, queue, table. Omit a service only when an approved endpoint and private DNS for the selected storage account already work from the Function VNet. Use [] to manage no storage endpoints. Skipped endpoints and their DNS are not changed or validated.')
+@allowed(['blob', 'queue', 'table'])
+param storagePrivateEndpointServices string[] = ['blob', 'queue', 'table']
+@description('Full existing private DNS zone IDs. functionApp and keyVault are required; blob, queue and table are required only when selected in storagePrivateEndpointServices.')
 param privateDnsZoneResourceIds {
   functionApp: string
   keyVault: string
-  blob: string
-  queue: string
-  table: string
+  blob: string?
+  queue: string?
+  table: string?
 }
+@description('Names for endpoints managed by this template. functionApp and keyVault are required; supply storage names only for selected storagePrivateEndpointServices. Do not reuse the name of an endpoint connected to a different resource.')
 param privateEndpointNames {
   functionApp: string
   keyVault: string
-  blob: string
-  queue: string
-  table: string
+  blob: string?
+  queue: string?
+  table: string?
 }
 
 @description('Optional. Leave blank to create a new storage account. To reuse an approved account, enter its full resource ID; its settings are not changed.')
@@ -142,16 +147,21 @@ var storageSku = !empty(existingStorageId) ? '' : (empty(storageSkuName)
   ? fail('Select storageSkuName to create a new storage account, or supply existingStorageAccountResourceId to reuse one.')
   : storageSkuName)
 var packageBlobPath = checkedPackageBlobPath(deploymentPackageBlobPath)
-var storageServices = ['blob', 'queue', 'table']
+var storageServices = length(union(storagePrivateEndpointServices, [])) == length(storagePrivateEndpointServices)
+  ? storagePrivateEndpointServices
+  : fail('storagePrivateEndpointServices must not contain duplicate services.')
 var storageSuffix = environment().suffixes.storage
 var deploymentSuffix = uniqueString(resourceGroup().id, functionAppName)
-var endpointNames = length(union(map(items(privateEndpointNames), endpoint => toLower(endpoint.value)), [])) == 5 ? privateEndpointNames : fail('All five private endpoint names must be distinct.')
+var selectedEndpointNames = map(concat(['functionApp', 'keyVault'], storageServices), service => toLower(privateEndpointNames[?service] ?? ''))
+var endpointNames = length(union(selectedEndpointNames, [])) == length(selectedEndpointNames)
+  ? privateEndpointNames
+  : fail('Private endpoint names for selected services must be distinct.')
 var zones = {
   functionApp: zoneId(privateDnsZoneResourceIds.functionApp, 'privatelink.azurewebsites.net')
   keyVault: zoneId(privateDnsZoneResourceIds.keyVault, 'privatelink.vaultcore.azure.net')
-  blob: zoneId(privateDnsZoneResourceIds.blob, 'privatelink.blob.${storageSuffix}')
-  queue: zoneId(privateDnsZoneResourceIds.queue, 'privatelink.queue.${storageSuffix}')
-  table: zoneId(privateDnsZoneResourceIds.table, 'privatelink.table.${storageSuffix}')
+  blob: contains(storageServices, 'blob') ? zoneId(privateDnsZoneResourceIds.?blob ?? '', 'privatelink.blob.${storageSuffix}') : ''
+  queue: contains(storageServices, 'queue') ? zoneId(privateDnsZoneResourceIds.?queue ?? '', 'privatelink.queue.${storageSuffix}') : ''
+  table: contains(storageServices, 'table') ? zoneId(privateDnsZoneResourceIds.?table ?? '', 'privatelink.table.${storageSuffix}') : ''
 }
 
 resource vnets 'Microsoft.Network/virtualNetworks@2025-03-01' existing = [
@@ -192,7 +202,7 @@ module storageEndpoints './modules/private-endpoint.bicep' = [
     name: 'function-storage-pe-${service}-${deploymentSuffix}'
     scope: resourceGroup(endpointParts[2], privateEndpointResourceGroupName)
     params: {
-      name: checkedResourceName(endpointNames[service], 'privateEndpointNames.${service}')
+      name: checkedResourceName(endpointNames[?service] ?? '', 'privateEndpointNames.${service}')
       location: endpointLocation
       subnetResourceId: endpointSubnetId
       targetResourceId: storage.outputs.resourceId

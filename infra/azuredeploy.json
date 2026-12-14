@@ -6,7 +6,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.44.1.10279",
-      "templateHash": "4883641687135291720"
+      "templateHash": "13735528474261985367"
     }
   },
   "functions": [
@@ -378,6 +378,25 @@
         "description": "False prepares storage, the private package container, vault and endpoints only. Upload the ready-to-run ZIP package and complete DNS/approvals before creating the Function App."
       }
     },
+    "storagePrivateEndpointServices": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "defaultValue": [
+        "blob",
+        "queue",
+        "table"
+      ],
+      "allowedValues": [
+        "blob",
+        "queue",
+        "table"
+      ],
+      "metadata": {
+        "description": "Storage services for which this template creates private endpoints: blob, queue, table. Omit a service only when an approved endpoint and private DNS for the selected storage account already work from the Function VNet. Use [] to manage no storage endpoints. Skipped endpoints and their DNS are not changed or validated."
+      }
+    },
     "privateDnsZoneResourceIds": {
       "type": "object",
       "properties": {
@@ -388,14 +407,20 @@
           "type": "string"
         },
         "blob": {
-          "type": "string"
+          "type": "string",
+          "nullable": true
         },
         "queue": {
-          "type": "string"
+          "type": "string",
+          "nullable": true
         },
         "table": {
-          "type": "string"
+          "type": "string",
+          "nullable": true
         }
+      },
+      "metadata": {
+        "description": "Full existing private DNS zone IDs. functionApp and keyVault are required; blob, queue and table are required only when selected in storagePrivateEndpointServices."
       }
     },
     "privateEndpointNames": {
@@ -408,14 +433,20 @@
           "type": "string"
         },
         "blob": {
-          "type": "string"
+          "type": "string",
+          "nullable": true
         },
         "queue": {
-          "type": "string"
+          "type": "string",
+          "nullable": true
         },
         "table": {
-          "type": "string"
+          "type": "string",
+          "nullable": true
         }
+      },
+      "metadata": {
+        "description": "Names for endpoints managed by this template. functionApp and keyVault are required; supply storage names only for selected storagePrivateEndpointServices. Do not reuse the name of an endpoint connected to a different resource."
       }
     },
     "existingStorageAccountResourceId": {
@@ -505,20 +536,17 @@
     "storageName": "[if(not(empty(variables('existingStorageId'))), variables('storageParts')[8], if(empty(parameters('storageAccountName')), fail('Supply storageAccountName to create an account, or existingStorageAccountResourceId to reuse one.'), __bicep.checkedStorageName(parameters('storageAccountName'))))]",
     "storageSku": "[if(not(empty(variables('existingStorageId'))), '', if(empty(parameters('storageSkuName')), fail('Select storageSkuName to create a new storage account, or supply existingStorageAccountResourceId to reuse one.'), parameters('storageSkuName')))]",
     "packageBlobPath": "[__bicep.checkedPackageBlobPath(parameters('deploymentPackageBlobPath'))]",
-    "storageServices": [
-      "blob",
-      "queue",
-      "table"
-    ],
+    "storageServices": "[if(equals(length(union(parameters('storagePrivateEndpointServices'), createArray())), length(parameters('storagePrivateEndpointServices'))), parameters('storagePrivateEndpointServices'), fail('storagePrivateEndpointServices must not contain duplicate services.'))]",
     "storageSuffix": "[environment().suffixes.storage]",
     "deploymentSuffix": "[uniqueString(resourceGroup().id, parameters('functionAppName'))]",
-    "endpointNames": "[if(equals(length(union(map(items(parameters('privateEndpointNames')), lambda('endpoint', toLower(lambdaVariables('endpoint').value))), createArray())), 5), parameters('privateEndpointNames'), fail('All five private endpoint names must be distinct.'))]",
+    "selectedEndpointNames": "[map(concat(createArray('functionApp', 'keyVault'), variables('storageServices')), lambda('service', toLower(coalesce(tryGet(parameters('privateEndpointNames'), lambdaVariables('service')), ''))))]",
+    "endpointNames": "[if(equals(length(union(variables('selectedEndpointNames'), createArray())), length(variables('selectedEndpointNames'))), parameters('privateEndpointNames'), fail('Private endpoint names for selected services must be distinct.'))]",
     "zones": {
       "functionApp": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').functionApp, 'privatelink.azurewebsites.net')]",
       "keyVault": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').keyVault, 'privatelink.vaultcore.azure.net')]",
-      "blob": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').blob, format('privatelink.blob.{0}', variables('storageSuffix')))]",
-      "queue": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').queue, format('privatelink.queue.{0}', variables('storageSuffix')))]",
-      "table": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').table, format('privatelink.table.{0}', variables('storageSuffix')))]"
+      "blob": "[if(contains(variables('storageServices'), 'blob'), __bicep.zoneId(coalesce(tryGet(parameters('privateDnsZoneResourceIds'), 'blob'), ''), format('privatelink.blob.{0}', variables('storageSuffix'))), '')]",
+      "queue": "[if(contains(variables('storageServices'), 'queue'), __bicep.zoneId(coalesce(tryGet(parameters('privateDnsZoneResourceIds'), 'queue'), ''), format('privatelink.queue.{0}', variables('storageSuffix'))), '')]",
+      "table": "[if(contains(variables('storageServices'), 'table'), __bicep.zoneId(coalesce(tryGet(parameters('privateDnsZoneResourceIds'), 'table'), ''), format('privatelink.table.{0}', variables('storageSuffix'))), '')]"
     },
     "_2.workerVersions": {
       "dotnet-isolated": [
@@ -609,7 +637,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.44.1.10279",
-              "templateHash": "14274445753716035259"
+              "templateHash": "16678558744159949958"
             }
           },
           "parameters": {
@@ -671,7 +699,7 @@
               "apiVersion": "2025-06-01",
               "name": "[format('{0}/default/{1}', parameters('name'), first(split(parameters('deploymentPackageBlobPath'), '/')))]",
               "properties": {
-                "publicAccess": "[if(if(not(parameters('useExisting')), true(), and(and(and(and(and(and(equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01', 'full').kind, 'StorageV2'), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').publicNetworkAccess, 'Disabled')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowBlobPublicAccess, false())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').supportsHttpsTrafficOnly, true())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').minimumTlsVersion, 'TLS1_2')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowSharedKeyAccess, false())), or(not(parameters('requireInfrastructureEncryption')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').encryption.requireInfrastructureEncryption, true())))), 'None', fail('Existing storage does not meet the required private Functions storage policy. No account configuration is changed.'))]"
+                "publicAccess": "[if(if(not(parameters('useExisting')), true(), and(and(and(and(and(and(equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01', 'full').kind, 'StorageV2'), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').publicNetworkAccess, 'Disabled')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowBlobPublicAccess, false())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').supportsHttpsTrafficOnly, true())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').minimumTlsVersion, 'TLS1_2')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowSharedKeyAccess, false())), or(not(parameters('requireInfrastructureEncryption')), coalesce(tryGet(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').encryption, 'requireInfrastructureEncryption'), false())))), 'None', fail('Existing storage does not meet the required private Functions storage policy. No account configuration is changed.'))]"
               },
               "dependsOn": [
                 "[resourceId('Microsoft.Storage/storageAccounts', parameters('name'))]"
@@ -681,7 +709,7 @@
           "outputs": {
             "resourceId": {
               "type": "string",
-              "value": "[if(if(not(parameters('useExisting')), true(), and(and(and(and(and(and(equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01', 'full').kind, 'StorageV2'), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').publicNetworkAccess, 'Disabled')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowBlobPublicAccess, false())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').supportsHttpsTrafficOnly, true())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').minimumTlsVersion, 'TLS1_2')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowSharedKeyAccess, false())), or(not(parameters('requireInfrastructureEncryption')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').encryption.requireInfrastructureEncryption, true())))), resourceId('Microsoft.Storage/storageAccounts', parameters('name')), fail('Existing storage must be StorageV2, private-only, deny anonymous blobs, require HTTPS/TLS 1.2, disable shared key access, and meet the requested infrastructure-encryption policy. The template does not harden existing accounts.'))]"
+              "value": "[if(if(not(parameters('useExisting')), true(), and(and(and(and(and(and(equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01', 'full').kind, 'StorageV2'), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').publicNetworkAccess, 'Disabled')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowBlobPublicAccess, false())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').supportsHttpsTrafficOnly, true())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').minimumTlsVersion, 'TLS1_2')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowSharedKeyAccess, false())), or(not(parameters('requireInfrastructureEncryption')), coalesce(tryGet(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').encryption, 'requireInfrastructureEncryption'), false())))), resourceId('Microsoft.Storage/storageAccounts', parameters('name')), fail('Existing storage must be StorageV2, private-only, deny anonymous blobs, require HTTPS/TLS 1.2, disable shared key access, and meet the requested infrastructure-encryption policy. The template does not harden existing accounts.'))]"
             },
             "accountName": {
               "type": "string",
@@ -712,7 +740,7 @@
         "mode": "Incremental",
         "parameters": {
           "name": {
-            "value": "[__bicep.checkedResourceName(variables('endpointNames')[variables('storageServices')[copyIndex()]], format('privateEndpointNames.{0}', variables('storageServices')[copyIndex()]))]"
+            "value": "[__bicep.checkedResourceName(coalesce(tryGet(variables('endpointNames'), variables('storageServices')[copyIndex()]), ''), format('privateEndpointNames.{0}', variables('storageServices')[copyIndex()]))]"
           },
           "location": {
             "value": "[reference(format('vnets[{0}]', sub(length(variables('vnetResourceIds')), 1)), '2025-03-01', 'full').location]"
