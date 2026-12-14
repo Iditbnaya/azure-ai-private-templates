@@ -27,7 +27,6 @@ param privateDnsZoneResourceIds = {
   functionApp: '/subscriptions/<dnsSubscriptionId>/resourceGroups/<dnsResourceGroup>/providers/Microsoft.Network/privateDnsZones/privatelink.azurewebsites.net'
   keyVault: '/subscriptions/<dnsSubscriptionId>/resourceGroups/<dnsResourceGroup>/providers/Microsoft.Network/privateDnsZones/privatelink.vaultcore.azure.net'
   blob: '/subscriptions/<dnsSubscriptionId>/resourceGroups/<dnsResourceGroup>/providers/Microsoft.Network/privateDnsZones/privatelink.blob.core.windows.net'
-  file: '/subscriptions/<dnsSubscriptionId>/resourceGroups/<dnsResourceGroup>/providers/Microsoft.Network/privateDnsZones/privatelink.file.core.windows.net'
   queue: '/subscriptions/<dnsSubscriptionId>/resourceGroups/<dnsResourceGroup>/providers/Microsoft.Network/privateDnsZones/privatelink.queue.core.windows.net'
   table: '/subscriptions/<dnsSubscriptionId>/resourceGroups/<dnsResourceGroup>/providers/Microsoft.Network/privateDnsZones/privatelink.table.core.windows.net'
 }
@@ -35,7 +34,6 @@ param privateEndpointNames = {
   functionApp: 'replace-pe-function'
   keyVault: 'replace-pe-vault'
   blob: 'replace-pe-blob'
-  file: 'replace-pe-file'
   queue: 'replace-pe-queue'
   table: 'replace-pe-table'
 }
@@ -45,8 +43,9 @@ param privateEndpointNames = {
 param storageAccountName = 'replacefunctionstorage'
 param storageSkuName = 'Standard_ZRS'
 param storageRequireInfrastructureEncryption = true
-// Optional: the content share defaults to the Function App name.
-// param contentShareName = 'replace-function-content'
+// Upload a ready-to-run ZIP here using Entra authorization after preparation.
+// The template creates this private container but does not upload code.
+param deploymentPackageBlobPath = 'function-packages/app.zip'
 param keyVaultName = 'replace-function-vault'
 param keyVaultSkuName = 'standard'
 param keyVaultSoftDeleteRetentionDays = 90

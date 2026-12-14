@@ -85,33 +85,45 @@ class FunctionInfrastructureTests(unittest.TestCase):
         self.assertNotIn("authenticationClientId", inputs)
         self.assertNotIn("allowedCallerApplicationIds", inputs)
 
-    def test_private_storage_content_and_routing(self):
+    def test_key_free_blob_package_and_private_storage(self):
         app = resource(self.app, "Microsoft.Web/sites")["properties"]
         self.assertEqual(app["outboundVnetRouting"], {
             "allTraffic": "[parameters('routeAllOutboundTraffic')]",
-            "contentShareTraffic": True,
         })
         settings = json.dumps(app["siteConfig"]["appSettings"])
         for setting in (
             "AzureWebJobsStorage__credential", "managedidentity",
             "AzureWebJobsStorage__blobServiceUri", "AzureWebJobsStorage__queueServiceUri",
-            "AzureWebJobsStorage__tableServiceUri", "WEBSITE_CONTENTSHARE",
-            "WEBSITE_CONTENTAZUREFILECONNECTIONSTRING",
+            "AzureWebJobsStorage__tableServiceUri", "WEBSITE_RUN_FROM_PACKAGE",
+            "WEBSITE_RUN_FROM_PACKAGE_BLOB_MI_RESOURCE_ID", "SystemAssigned",
         ):
             self.assertIn(setting, settings)
         self.assertNotIn("WEBSITE_SKIP_CONTENTSHARE_VALIDATION", settings)
+        self.assertNotIn("WEBSITE_CONTENT", settings)
+        serialized = json.dumps(self.template)
+        self.assertNotIn("listKeys", serialized)
+        self.assertNotIn("AccountKey=", serialized)
+        self.assertFalse(any("/fileServices" in item["type"] for item in all_resources(self.template)))
+        for name in ("privateDnsZoneResourceIds", "privateEndpointNames"):
+            self.assertNotIn("file", self.template["parameters"][name]["properties"])
+        self.assertNotIn("contentShareName", self.template["parameters"])
+        self.assertNotIn("contentShareResourceId", self.template["outputs"])
+        self.assertIn("deploymentPackageUrl", self.template["outputs"])
+        package = self.template["resources"]["functionApp"]["properties"]["parameters"]["deploymentPackageUrl"]["value"]
+        self.assertIn("deploymentPackageUrl", package)
         account = resource(self.storage, "Microsoft.Storage/storageAccounts")
         self.assertEqual(account["condition"], "[not(parameters('useExisting'))]")
-        self.assertTrue(account["properties"]["allowSharedKeyAccess"])
+        self.assertFalse(account["properties"]["allowSharedKeyAccess"])
         self.assertFalse(account["properties"]["allowBlobPublicAccess"])
-        share = resource(self.storage, "Microsoft.Storage/storageAccounts/fileServices/shares")
-        self.assertIn("fail(", share["properties"]["enabledProtocols"])
-        self.assertIn("Microsoft.Storage/storageAccounts", json.dumps(share["dependsOn"]))
+        container = resource(self.storage, "Microsoft.Storage/storageAccounts/blobServices/containers")
+        self.assertIn(".allowSharedKeyAccess, false()", container["properties"]["publicAccess"])
+        self.assertIn("'None'", container["properties"]["publicAccess"])
+        self.assertIn("fail(", container["properties"]["publicAccess"])
+        self.assertIn("Microsoft.Storage/storageAccounts", json.dumps(container["dependsOn"]))
         roles = nested_template(self.template, "storageRoles")["variables"]["roles"]
         self.assertEqual(set(roles), {
             "Storage Blob Data Owner", "Storage Queue Data Contributor", "Storage Table Data Contributor",
         })
-        # Account keys are confined to app configuration, not deployment outputs.
         for item in (self.template, self.app, self.storage):
             for output in item.get("outputs", {}).values():
                 self.assertNotIn("listKeys", json.dumps(output))
@@ -167,11 +179,10 @@ class FunctionInfrastructureTests(unittest.TestCase):
             "existingStorageAccountResourceId": "",
             "storageAccountName": "",
             "storageSkuName": "",
-            "contentShareName": "",
             "existingApplicationInsightsResourceId": "",
         })
 
-    def test_storage_sku_and_content_share_defaults(self):
+    def test_storage_sku_and_package_container(self):
         subscription = "00000000-0000-0000-0000-000000000003"
         existing = f"/subscriptions/{subscription}/resourceGroups/reuse-rg/providers/Microsoft.Storage/storageAccounts/reusedstorage"
         example = (INFRA / "main.prod.bicepparam").read_text(encoding="utf-8").replace("using './main.bicep'", "using '../main.bicep'")
@@ -181,7 +192,6 @@ class FunctionInfrastructureTests(unittest.TestCase):
         cases = (
             ("reuse", f"param existingStorageAccountResourceId = '{existing}'\n", None),
             ("missing-sku", "param storageAccountName = 'replacefunctionstorage'\n", "Select storageSkuName"),
-            ("invalid-share", new_storage + "param contentShareName = 'Bad_Share'\n", "Content share name"),
         )
         with tempfile.TemporaryDirectory(prefix=".test-", dir=INFRA) as folder:
             for name, storage, error in cases:
@@ -203,7 +213,35 @@ class FunctionInfrastructureTests(unittest.TestCase):
                     ids = [r["id"] for r in json.loads(path.with_suffix(".snapshot.json").read_text(encoding="utf-8"))["predictedResources"]]
                     self.assertNotIn(existing, ids)
                     self.assertFalse(any(i.endswith("/storageAccounts/replacefunctionstorage") for i in ids))
-                    self.assertIn(f"{existing}/fileServices/default/shares/replace-function-app", ids)
+                    self.assertIn(f"{existing}/blobServices/default/containers/function-packages", ids)
+                    self.assertFalse(any("/fileServices/" in i for i in ids))
+
+    def test_package_path_validation_rejects_urls_and_credentials(self):
+        cases = (
+            ("function-packages/releases/App-1.0.zip", True),
+            ("Bad_Container/app.zip", False),
+            ("function-packages", False),
+            ("function-packages/app.zip?sig=not-a-real-token", False),
+            ("function-packages/../app.zip", False),
+            ("https://example.blob.core.windows.net/packages/app.zip", False),
+        )
+        with tempfile.TemporaryDirectory(prefix=".test-", dir=INFRA) as folder:
+            path = Path(folder) / "package.bicepparam"
+            for value, valid in cases:
+                with self.subTest(value=value):
+                    path.write_text(
+                        "using none\n"
+                        "import { checkedPackageBlobPath } from '../modules/input-validation.bicep'\n"
+                        f"param result = checkedPackageBlobPath('{value}')\n",
+                        encoding="utf-8",
+                    )
+                    result = run_bicep("build-params", path, "--stdout")
+                    if valid:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(parameter_value(result), value)
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("Supply deploymentPackageBlobPath", result.stderr)
 
     def test_portal_runtime_choices_match_validated_worker_versions(self):
         with tempfile.TemporaryDirectory(prefix=".test-", dir=INFRA) as folder:

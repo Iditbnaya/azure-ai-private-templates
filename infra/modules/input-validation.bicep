@@ -16,13 +16,19 @@ func checkedRuntimeVersion(os string, worker string, version string) string =>
     : contains(workerVersions[worker], version) ? version : fail('Invalid runtimeVersion for ${worker}. Select one of: ${join(workerVersions[worker], ', ')}.')
 
 @export()
-func checkedShareName(value string) string =>
-  length(value) >= 3 && length(value) <= 63 && empty(filter(
+func checkedPackageBlobPath(value string) string =>
+  length(split(value, '/')) >= 2 && length(first(split(value, '/'))) >= 3 && length(first(split(value, '/'))) <= 63 && empty(filter(
+      range(0, length(first(split(value, '/')))),
+      i => !contains('abcdefghijklmnopqrstuvwxyz0123456789-', substring(first(split(value, '/')), i, 1))
+    )) && !startsWith(value, '-') && !endsWith(first(split(value, '/')), '-') && !contains(first(split(value, '/')), '--') && endsWith(toLower(value), '.zip') && !contains(value, '//') && !contains(
+      split(value, '/'),
+      '..'
+    ) && !contains(split(value, '/'), '.') && empty(filter(
       range(0, length(value)),
-      i => !contains('abcdefghijklmnopqrstuvwxyz0123456789-', substring(value, i, 1))
-    )) && !startsWith(value, '-') && !endsWith(value, '-') && !contains(value, '--')
+      i => !contains('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._/', substring(value, i, 1))
+    ))
     ? value
-    : fail('Content share name "${value}" must be 3-63 lowercase letters, digits or single hyphens, starting and ending with a letter or digit. Supply contentShareName if the Function App name does not meet these rules.')
+    : fail('Supply deploymentPackageBlobPath as a valid private container/blob.zip path using URL-safe letters, digits, hyphens, underscores, dots and slashes; the container must be 3-63 lowercase letters, digits or single hyphens. Do not supply a URL, query string, SAS token or relative path segment.')
 
 @export()
 func subnetId(value string) string =>

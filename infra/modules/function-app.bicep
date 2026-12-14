@@ -11,7 +11,7 @@ param zoneRedundant bool
 param integrationSubnetResourceId string
 param routeAllOutboundTraffic bool
 param storageAccountResourceId string
-param contentShareName string
+param deploymentPackageUrl string
 param existingApplicationInsightsResourceId string
 param tags object
 
@@ -29,7 +29,6 @@ resource insights 'Microsoft.Insights/components@2020-02-02' existing = if (!emp
 
 var linux = operatingSystem == 'Linux'
 var approvedScale = maximumInstances >= minimumInstances && (!zoneRedundant || minimumInstances >= 2)
-var contentConnectionString = 'DefaultEndpointsProtocol=https;AccountName=${storage.name};AccountKey=${storage.listKeys().keys[0].value};EndpointSuffix=${environment().suffixes.storage}'
 var settings = concat(
   [
     { name: 'FUNCTIONS_EXTENSION_VERSION', value: '~4' }
@@ -38,8 +37,8 @@ var settings = concat(
     { name: 'AzureWebJobsStorage__blobServiceUri', value: storage.properties.primaryEndpoints.blob }
     { name: 'AzureWebJobsStorage__queueServiceUri', value: storage.properties.primaryEndpoints.queue }
     { name: 'AzureWebJobsStorage__tableServiceUri', value: storage.properties.primaryEndpoints.table }
-    { name: 'WEBSITE_CONTENTSHARE', value: contentShareName }
-    { name: 'WEBSITE_CONTENTAZUREFILECONNECTIONSTRING', value: contentConnectionString }
+    { name: 'WEBSITE_RUN_FROM_PACKAGE', value: deploymentPackageUrl }
+    { name: 'WEBSITE_RUN_FROM_PACKAGE_BLOB_MI_RESOURCE_ID', value: 'SystemAssigned' }
   ],
   !linux && workerRuntime == 'node' ? [{ name: 'WEBSITE_NODE_DEFAULT_VERSION', value: '~${runtimeVersion}' }] : [],
   workerRuntime == 'powershell' ? [{ name: 'FUNCTIONS_WORKER_RUNTIME_VERSION', value: '~${runtimeVersion}' }] : [],
@@ -90,7 +89,6 @@ resource app 'Microsoft.Web/sites@2025-03-01' = {
     clientAffinityEnabled: false
     outboundVnetRouting: {
       allTraffic: routeAllOutboundTraffic
-      contentShareTraffic: true
     }
     siteConfig: {
       minTlsVersion: '1.2'

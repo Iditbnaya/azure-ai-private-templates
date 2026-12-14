@@ -11,7 +11,7 @@ environment-specific acceptance.
 |---|---|---|
 | 1 | `bicep/prerequisites.bicep` / `bicep/prerequisites.json` | VNet with agent/PE subnets, new or BYO Search/Storage/Cosmos, private DNS zones and VNet links |
 | 2 | `bicep/main.bicep` / `bicep/azuredeploy.json` | Reuses Stage 1 resources/subnets/zones; creates Foundry account/project/model, private endpoints, AAD connections, capability host and roles |
-| 3 (independent) | `infra/main.bicep` / `infra/azuredeploy.json` | Private Function App, Elastic Premium plan, host/content storage, Key Vault and private endpoints using existing hub/spoke networking |
+| 3 (independent) | `infra/main.bicep` / `infra/azuredeploy.json` | Private Function App, Elastic Premium plan, key-free host/Blob package storage (no Azure Files), Key Vault and private endpoints using existing hub/spoke networking |
 
 [Deploy Stage 1](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2FIditbnaya%2Fazure-ai-private-prerequisites%2Fmain%2Fbicep%2Fprerequisites.json)
 |

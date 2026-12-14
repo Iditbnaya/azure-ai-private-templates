@@ -1,7 +1,7 @@
 targetScope = 'resourceGroup'
 
 import { checkedResourceName, checkedStorageName, checkedResourceId } from '../bicep/modules-network-secured/deployment-functions.bicep'
-import { subnetId, zoneId, checkedRuntimeVersion, checkedShareName } from './modules/input-validation.bicep'
+import { subnetId, zoneId, checkedRuntimeVersion, checkedPackageBlobPath } from './modules/input-validation.bicep'
 
 @description('Select the existing integration VNet region. Confirm Elastic Premium availability and quota for your subscription.')
 @allowed([
@@ -74,19 +74,18 @@ param privateEndpointSubnetResourceId string
 @description('Existing RG for endpoints, in the endpoint VNet subscription. May differ from the application RG.')
 @minLength(1)
 param privateEndpointResourceGroupName string
-@description('True routes application AND configuration egress through VNet integration. False still routes private content-share traffic through the VNet. No UDR/firewall is created.')
+@description('True routes application AND configuration egress through VNet integration. No UDR/firewall is created. Verify private Blob package retrieval and host storage connectivity before using the app.')
 param routeAllOutboundTraffic bool
 @description('Yes: link the private endpoints to the existing DNS zones supplied below, so Azure maintains their records. No: your network team or Azure Policy manages these records. Private DNS must work either way.')
 param createPrivateDnsZoneGroups bool
 @description('Use manual private-link requests where target approval belongs to another team. Complete approval in the preparation pass before creating the app.')
 param manualPrivateEndpointApproval bool
-@description('False performs storage/vault/network preparation only. Use this first when platform-managed DNS or endpoint approvals must be completed before the Function App can mount private storage.')
+@description('False prepares storage, the private package container, vault and endpoints only. Upload the ready-to-run ZIP package and complete DNS/approvals before creating the Function App.')
 param deployFunctionApp bool
 param privateDnsZoneResourceIds {
   functionApp: string
   keyVault: string
   blob: string
-  file: string
   queue: string
   table: string
 }
@@ -94,7 +93,6 @@ param privateEndpointNames {
   functionApp: string
   keyVault: string
   blob: string
-  file: string
   queue: string
   table: string
 }
@@ -108,9 +106,9 @@ param storageAccountName string = ''
 param storageSkuName string = ''
 @description('Adds a second encryption layer to new storage (recommended: true). It cannot be changed after creation. When true, a reused account must already have it enabled.')
 param storageRequireInfrastructureEncryption bool
-@description('Optional Azure Files share for the app code and content. Leave blank to use the Function App name. Keep it stable: changing it points the app to a different share.')
-@maxLength(63)
-param contentShareName string = ''
+@description('Private Blob path for the ready-to-run ZIP in the selected storage account, for example function-packages/app.zip. The template creates the private container, not the package. Use URL-safe letters, digits, hyphens, underscores, dots and slashes; no URL or SAS token. Upload the package before app use.')
+@minLength(1)
+param deploymentPackageBlobPath string
 @minLength(3)
 @maxLength(24)
 param keyVaultName string
@@ -143,16 +141,15 @@ var storageName = !empty(existingStorageId) ? storageParts[8] : (empty(storageAc
 var storageSku = !empty(existingStorageId) ? '' : (empty(storageSkuName)
   ? fail('Select storageSkuName to create a new storage account, or supply existingStorageAccountResourceId to reuse one.')
   : storageSkuName)
-var contentShare = checkedShareName(empty(contentShareName) ? toLower(functionAppName) : contentShareName)
-var storageServices = ['blob', 'file', 'queue', 'table']
+var packageBlobPath = checkedPackageBlobPath(deploymentPackageBlobPath)
+var storageServices = ['blob', 'queue', 'table']
 var storageSuffix = environment().suffixes.storage
 var deploymentSuffix = uniqueString(resourceGroup().id, functionAppName)
-var endpointNames = length(union(map(items(privateEndpointNames), endpoint => toLower(endpoint.value)), [])) == 6 ? privateEndpointNames : fail('All six private endpoint names must be distinct.')
+var endpointNames = length(union(map(items(privateEndpointNames), endpoint => toLower(endpoint.value)), [])) == 5 ? privateEndpointNames : fail('All five private endpoint names must be distinct.')
 var zones = {
   functionApp: zoneId(privateDnsZoneResourceIds.functionApp, 'privatelink.azurewebsites.net')
   keyVault: zoneId(privateDnsZoneResourceIds.keyVault, 'privatelink.vaultcore.azure.net')
   blob: zoneId(privateDnsZoneResourceIds.blob, 'privatelink.blob.${storageSuffix}')
-  file: zoneId(privateDnsZoneResourceIds.file, 'privatelink.file.${storageSuffix}')
   queue: zoneId(privateDnsZoneResourceIds.queue, 'privatelink.queue.${storageSuffix}')
   table: zoneId(privateDnsZoneResourceIds.table, 'privatelink.table.${storageSuffix}')
 }
@@ -185,7 +182,7 @@ module storage './modules/storage.bicep' = {
     useExisting: !empty(existingStorageId)
     skuName: storageSku
     requireInfrastructureEncryption: storageRequireInfrastructureEncryption
-    contentShareName: contentShare
+    deploymentPackageBlobPath: packageBlobPath
     tags: tags
   }
 }
@@ -250,7 +247,7 @@ module functionApp './modules/function-app.bicep' = if (deployFunctionApp) {
     integrationSubnetResourceId: validatedIntegrationId
     routeAllOutboundTraffic: routeAllOutboundTraffic
     storageAccountResourceId: storage.outputs.resourceId
-    contentShareName: contentShare
+    deploymentPackageUrl: storage.outputs.deploymentPackageUrl
     existingApplicationInsightsResourceId: checkedResourceId(
       existingApplicationInsightsResourceId,
       'Microsoft.Insights/components'
@@ -303,4 +300,4 @@ output keyVaultPrivateEndpointResourceId string = vaultEndpoint.outputs.resource
 output storagePrivateEndpointResourceIds array = [
   for (service, i) in storageServices: storageEndpoints[i].outputs.resourceId
 ]
-output contentShareResourceId string = storage.outputs.contentShareId
+output deploymentPackageUrl string = storage.outputs.deploymentPackageUrl

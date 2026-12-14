@@ -5,6 +5,8 @@ two-stage Foundry deployment or its output contract. It prepares infrastructure
 only, not application code. No Function source was available for inspection.
 Runtime compatibility, bindings, sizing, regional capacity, policy and actual
 private connectivity therefore require acceptance before production use.
+Host storage and private Blob package retrieval use managed identity. Azure
+Files and storage account keys are not used; keep shared-key access disabled.
 
 ## Deploy to Azure (Template 3)
 
@@ -60,12 +62,12 @@ Verify availability for your plan and OS before deployment.
 | Existing Storage Account Resource Id | No | Blank creates new storage. To reuse an approved account, enter its full resource ID; its settings are not changed. |
 | Storage Account Name / Storage Sku Name | Only for new storage | Name and redundancy SKU of the new account. Leave both blank when reusing an account; its existing SKU is kept. |
 | Storage Require Infrastructure Encryption | Yes (true/false) | Adds a second encryption layer to **new** storage (recommended: `true`). It cannot be changed after creation. With `true`, reused storage must already have it enabled. |
-| Content Share Name | No | Azure Files share where the Premium plan stores the app code and content. Blank uses the lowercased Function App name. Keep it stable on reruns. |
+| Deployment Package Blob Path | Yes | Container/blob path for a ready-to-run ZIP in the selected storage account, for example `function-packages/app.zip`. The template creates the private container, not the package. Use URL-safe letters, digits, hyphens, underscores, dots and slashes. The container uses 3-63 lowercase letters/digits/single hyphens. No URL, SAS token, query string or relative path segments. |
 | Existing Application Insights Resource Id | No | Blank means no Application Insights telemetry. To enable it, supply an existing private, workspace-based component. |
 
 Earlier portal fields were removed:
 
-- **Content Share Quota GiB**: the share uses Azure's default quota.
+- **Content Share Name / Content Share Quota GiB**: Azure Files is no longer used.
 - **Additional Storage Roles**: Storage Queue Data Contributor is always assigned. Storage Account Contributor, needed only for blob triggers, must be granted separately after review.
 - **Authentication Client Id / Authentication Tenant Id / Allowed Audiences /
   Allowed Caller Application Ids**: incoming API authentication is configured
@@ -74,10 +76,10 @@ Earlier portal fields were removed:
 | Resource | Behavior |
 |---|---|
 | Elastic Premium plan and Function App | New plan/app, system-assigned identity, HTTPS/TLS 1.2, public network access disabled. |
-| Host/content storage | New StorageV2 account or approved existing account, with an SMB content share named by `contentShareName` or, by default, the lowercased Function App name. Existing account settings are never changed. |
+| Host/package storage | New key-disabled StorageV2 account or approved existing account, with the private Blob container selected by `deploymentPackageBlobPath`. Existing account settings are never changed; the selected container is created or reconciled with anonymous access disabled. |
 | Key Vault | New RBAC-enabled vault; public access disabled, no network bypass, soft delete and purge protection enabled. No secrets are created. |
-| Private endpoints | Six: Function `sites`, vault `vault`, and storage `blob`, `file`, `queue`, `table`. All four storage endpoints are provisioned so this generic template can support the common host/binding services; review their cost. |
-| Private DNS zone groups | Optional associations to the six existing zones supplied by full ARM ID. Does not create zones or VNet links. |
+| Private endpoints | Five: Function `sites`, vault `vault`, and storage `blob`, `queue`, `table`. There is no Azure Files endpoint. The three storage endpoints support package retrieval and common host/binding services; review their cost. |
+| Private DNS zone groups | Optional associations to the five existing zones supplied by full ARM ID. Does not create zones or VNet links. |
 | Role assignments | Storage Blob Data Owner, Queue Data Contributor and Table Data Contributor on the Functions storage account; optional Key Vault Secrets User. No unrelated downstream-service roles. |
 | Application Insights | Optionally references an existing workspace-based resource. Does not create or alter Insights, Log Analytics, AMPLS, monitoring endpoints or monitoring DNS. |
 
@@ -126,7 +128,6 @@ Supply existing zone IDs for:
 - `privatelink.azurewebsites.net`
 - `privatelink.vaultcore.azure.net`
 - `privatelink.blob.<storageSuffix>`
-- `privatelink.file.<storageSuffix>`
 - `privatelink.queue.<storageSuffix>`
 - `privatelink.table.<storageSuffix>`
 
@@ -149,37 +150,37 @@ permission for automatic target approval.
 Leave **Existing Storage Account Resource Id** blank and provide **Storage
 Account Name** and **Storage Sku Name** to create dedicated storage in the
 application RG. To reuse an approved account, supply its full ARM ID instead
-and leave both blank; the existing SKU is kept. **Content Share Name** names the
-Azure Files share the Premium app mounts for code and content. Leave it blank to
-use the lowercased Function App name, which must then contain only lowercase
-letters, digits and single hyphens, with at least three characters. Keep the
-share name stable on reruns: changing it points the app to a different share.
-The share uses Azure's default quota.
+and leave both blank; the existing SKU is kept. **Deployment Package Blob Path**
+selects a private container and ZIP blob in that same account. The template
+creates/reconciles the container but never builds or uploads a code package.
+Use a reviewed container name: its anonymous access is set to `None`, including
+on reused accounts. The output `deploymentPackageUrl` gives the resulting URL.
 
 New storage disables public access and anonymous blobs, requires HTTPS/TLS 1.2,
 and uses the explicitly selected infrastructure-encryption policy. Encryption
 cannot be toggled after creation. Existing storage must already be StorageV2,
-disable public/anonymous access, require HTTPS/TLS 1.2, permit shared keys for
-Azure Files, and satisfy the requested infrastructure-encryption requirement.
+disable public/anonymous access and shared-key access, require HTTPS/TLS 1.2,
+and satisfy the requested infrastructure-encryption requirement.
 The template rejects noncompliant existing storage; it does not repair it.
-Use dedicated PROD storage or obtain owner approval for its share, endpoints
+Use dedicated PROD storage or obtain owner approval for its package container, endpoints
 and scoped role assignments. Preserve the same names and IDs on reruns.
-Large file share enablement and replication settings are not changed on
-existing accounts.
+Replication settings are not changed on existing accounts.
 
 `AzureWebJobsStorage__*` uses system-assigned identity, not an account key.
-The Premium Azure Files content mount still uses
-`WEBSITE_CONTENTAZUREFILECONNECTIONSTRING` and `WEBSITE_CONTENTSHARE`.
-Shared-key access is intentionally enabled for this mount. The connection
-string is built from ARM `listKeys()` inside the app module, not supplied in a
-parameter file or exposed as an output. The deployment identity needs
-`listKeys/action` on reused storage. Treat app settings as sensitive.
+`WEBSITE_RUN_FROM_PACKAGE` uses the private Blob package URL and
+`WEBSITE_RUN_FROM_PACKAGE_BLOB_MI_RESOURCE_ID = SystemAssigned`. The existing
+Storage Blob Data Owner grant on the selected account also permits package
+reads. No SAS token, `listKeys()`, content-share connection string or
+`listKeys/action` permission is required.
 
-This template does not put the content connection behind a Key Vault reference:
-system-identity/secret access would not be ready during initial content-share
-validation. It does not introduce a user-assigned identity, bypass validation,
-or remove Azure Files as a workaround. A Key Vault-backed content-secret
-bootstrap is a separate architecture change requiring explicit approval.
+This is the supported **without Azure Files** deployment design, not an
+Azure Files validation bypass. It requires a built ZIP package with `host.json`
+at its root. `wwwroot` is read-only, no shared writable content filesystem or
+portal code editing is available, and filesystem log streaming is unavailable.
+Use private Application Insights if application telemetry is needed.
+Microsoft notes that Elastic Premium scaling can be limited without Azure
+Files; verify actual scale behavior against workload requirements.
+
 Application secrets may use supported Key Vault references after the system
 identity, role assignment, private vault path and secrets are ready; refresh
 references and verify resolution before code rollout. No secret values are
@@ -188,30 +189,45 @@ read locally or written by this template.
 Use the preparation pass when DNS/approvals are platform-managed:
 
 1. Review/approve a what-if with `deployFunctionApp = false`; this prepares
-   storage, its content share, vault and their five private endpoints. Function
+   storage, its private package container, vault and their four private endpoints. Function
    outputs are intentionally empty because no app was requested in this pass.
 2. Obtain endpoint approvals and verify private storage/vault DNS and network
    reachability from the integration network. Complete platform-managed zone
-   groups/records before continuing.
+   groups/records before continuing. Build the application outside Azure and
+   upload the ready-to-run ZIP to `deploymentPackageUrl` using an authorized
+   Entra identity from a private-network-connected runner.
 3. Review another what-if with `deployFunctionApp = true`. Storage/vault
    endpoint modules finish before app creation. Then the system identity gets
    its roles and the Function endpoint is provisioned. Finish its approval/DNS.
-4. Wait for RBAC propagation and verify host startup before deploying code.
-   Initial host authorization failures can occur until system-identity roles
-   propagate. A successful ARM deployment is not proof of a healthy host.
+4. Wait for RBAC propagation, restart if the initial package fetch failed, and
+   sync triggers. Verify package retrieval and host startup. Initial package or
+   host authorization failures can occur until system-identity roles propagate.
+   A successful ARM deployment is not proof of a healthy host.
 
 Do not treat `deployFunctionApp = false` as rollback after creating the app:
 Incremental deployments retain previously deployed resources. A condition does
 not delete or disable an existing resource.
 
 `routeAllOutboundTraffic = true` sets `outboundVnetRouting.allTraffic`, covering
-application and configuration egress. With `false`, content-share routing
-remains enabled explicitly; this does **not** mean no internet access.
-The supported `contentShareTraffic` property replaces the legacy
-`vnetContentShareEnabled` flag. No validation-skip settings are used.
-Platform NSGs/firewalls must allow required HTTPS and SMB 445 to private storage,
+application and configuration egress. With `false`, verify that the private
+package/host storage paths are still reachable; this does **not** mean no
+internet access. No content-share routing or validation-skip settings are used.
+Platform NSGs/firewalls must allow required HTTPS to private Blob/Queue/Table storage,
 DNS to approved resolvers, plus approved authentication, telemetry and runtime
-destinations. An all-traffic flag creates neither routes nor internet egress.
+destinations. No SMB 445 rule is required by this template. An all-traffic flag
+creates neither routes nor internet egress.
+
+### Migrating an earlier Azure Files deployment
+
+Remove `contentShareName` and the `file` entries from both DNS and endpoint
+objects in private parameter files. Supply `deploymentPackageBlobPath` instead.
+The former `contentShareResourceId` output is replaced by `deploymentPackageUrl`.
+Do not treat this as an in-place, no-impact change to an active application:
+review package deployment, app settings, host startup, trigger sync and rollback.
+Microsoft does not support switching an existing `WEBSITE_RUN_FROM_PACKAGE=1`
+app to an external package URL; use a new app in that case.
+Incremental deployments retain old shares, Files endpoints and DNS zones.
+Nothing is deleted by this update; cleanup needs separate approval.
 
 ## Authentication, monitoring and code deployment
 
@@ -233,14 +249,17 @@ do not remove existing authentication or overwrite authentication added
 separately later. Existing authentication must be changed separately if needed.
 
 FTP and both SCM/FTP basic publishing credentials are disabled. Use an approved
-Entra-authenticated publishing method with a private-network-connected runner.
-The runner must resolve/reach the app and SCM private hostnames, and storage or
-Key Vault data endpoints if its publishing/secret workflow uses them. It also
-needs approved Entra and ARM access. Public hosted runners are not assumed to
-have this connectivity. Build/zip/package conventions depend on the missing
-app source; no application package, remote build, triggers or `host.json` are
-invented here. Add application-specific settings with code/config deployment,
-preserving all infrastructure-owned settings.
+Entra-authenticated package upload from a private-network-connected runner.
+The runner needs approved Blob data-write permissions (not an account key),
+private storage DNS/reachability, and ARM access to restart/sync the app.
+SCM access, if used by other tooling, still requires its private path.
+Public hosted runners are not assumed to have this connectivity.
+Build application dependencies into the ZIP; remote build/zip-push to an Azure
+Files content mount is not this deployment workflow. No application package,
+triggers or `host.json` are invented here. On each release, upload the ZIP,
+update `deploymentPackageBlobPath` through reviewed configuration if the path
+changes, restart the app when replacing a package at the same URL, and manually
+sync triggers. Preserve infrastructure-owned settings on reruns.
 
 Omit **Existing Application Insights Resource Id** if the app should not send
 telemetry to Application Insights. When providing it, the resource must
@@ -284,8 +303,7 @@ az deployment group what-if --subscription $subscription --resource-group $resou
 
 Deployment itself requires a separately approved what-if, explicit target
 scope and Incremental mode. Stop on unexpected shared-resource changes,
-deletes/replacements, network changes or any public/key-auth enablement beyond
-the explicitly approved Azure Files shared-key requirement. No Azure operations
+deletes/replacements, network changes or any public/key-auth enablement. No Azure operations
 are authorized by these instructions.
 
 ## Acceptance and rollback
@@ -297,8 +315,9 @@ Verify from actual private clients and the publishing runner:
 - HTTPS app/SCM and storage/vault access work privately; public-network requests
   fail. After separately configuring incoming API authentication, verify that
   unauthorized callers fail and approved Entra tokens pass authorization.
-- Content mount, host startup, restart and code publishing work without public
-  access, publishing passwords or validation-skip flags.
+- Blob package retrieval, host startup, restart, trigger sync and package
+  publishing work with shared-key access disabled, without public access,
+  SAS tokens, publishing passwords or validation-skip flags.
 - Each real trigger/binding and Durable workflow, if present, works with its
   approved identity roles; test scale-out to approved capacity and zone behavior.
 - Application telemetry arrives in the intended Insights/workspace via AMPLS.
@@ -306,13 +325,13 @@ Verify from actual private clients and the publishing runner:
 
 Use last-known-good code/configuration for application rollback. For an
 infrastructure rollback, review a what-if of the previous approved template and
-the same names/IDs; never switch public access on automatically. Retain storage
-data, file shares and vault secrets. Vault purge protection deliberately blocks
+the same names/IDs; never switch public or shared-key access on automatically.
+Retain storage data, any legacy file shares and vault secrets. Vault purge protection deliberately blocks
 early permanent deletion. Any cleanup requires separate ownership/dependency
 review and approval; never delete shared hub resources.
 
 Local compilation does not validate resource availability, RBAC propagation,
-platform DNS, actual storage content validation or runtime acceptance.
+platform DNS, actual package retrieval or runtime acceptance.
 The generated ARM file must be regenerated after source changes.
 
 ## Sources and API compatibility
@@ -323,12 +342,14 @@ Pinned stable API versions are Web/Network `2025-03-01`, Storage `2025-06-01`,
 Vault `2025-05-01`, Insights `2020-02-02` and Authorization `2022-04-01`.
 These supported versions are pinned for compatibility with the available
 Bicep type bundle rather than selecting newer 2026 schemas blindly.
-`outboundVnetRouting.allTraffic` and `contentShareTraffic` are included in the
+`outboundVnetRouting.allTraffic` is included in the
 selected Web schema and checked by local compilation.
 
 - [Microsoft private Functions/Storage example](https://github.com/Azure/azure-quickstart-templates/tree/master/quickstarts/microsoft.web/function-app-private-endpoints-storage-private-endpoints)
 - [Secured Functions storage](https://learn.microsoft.com/azure/azure-functions/configure-networking-how-to)
 - [Functions connections and identity roles](https://learn.microsoft.com/azure/azure-functions/manage-connections)
+- [Functions without Azure Files](https://learn.microsoft.com/azure/azure-functions/storage-considerations#create-an-app-without-azure-files)
+- [Blob package deployment and managed identity](https://learn.microsoft.com/azure/azure-functions/run-functions-from-deployment-package#fetch-a-package-from-azure-blob-storage-by-using-a-managed-identity)
 - [Outbound application/configuration routing](https://learn.microsoft.com/azure/app-service/configure-vnet-integration-routing)
 - [App Service private endpoints and SCM DNS](https://learn.microsoft.com/azure/app-service/overview-private-endpoint)
 - [Functions zone redundancy](https://learn.microsoft.com/azure/azure-functions/functions-zone-redundancy)

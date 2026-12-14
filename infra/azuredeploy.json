@@ -6,13 +6,30 @@
     "_generator": {
       "name": "bicep",
       "version": "0.44.1.10279",
-      "templateHash": "10559378939004263204"
+      "templateHash": "4883641687135291720"
     }
   },
   "functions": [
     {
       "namespace": "__bicep",
       "members": {
+        "checkedPackageBlobPath": {
+          "parameters": [
+            {
+              "type": "string",
+              "name": "value"
+            }
+          ],
+          "output": {
+            "type": "string",
+            "value": "[if(and(and(and(and(and(and(and(and(and(and(and(greaterOrEquals(length(split(parameters('value'), '/')), 2), greaterOrEquals(length(first(split(parameters('value'), '/'))), 3)), lessOrEquals(length(first(split(parameters('value'), '/'))), 63)), empty(filter(range(0, length(first(split(parameters('value'), '/')))), lambda('i', not(contains('abcdefghijklmnopqrstuvwxyz0123456789-', substring(first(split(parameters('value'), '/')), lambdaVariables('i'), 1))))))), not(startsWith(parameters('value'), '-'))), not(endsWith(first(split(parameters('value'), '/')), '-'))), not(contains(first(split(parameters('value'), '/')), '--'))), endsWith(toLower(parameters('value')), '.zip')), not(contains(parameters('value'), '//'))), not(contains(split(parameters('value'), '/'), '..'))), not(contains(split(parameters('value'), '/'), '.'))), empty(filter(range(0, length(parameters('value'))), lambda('i', not(contains('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._/', substring(parameters('value'), lambdaVariables('i'), 1))))))), parameters('value'), fail('Supply deploymentPackageBlobPath as a valid private container/blob.zip path using URL-safe letters, digits, hyphens, underscores, dots and slashes; the container must be 3-63 lowercase letters, digits or single hyphens. Do not supply a URL, query string, SAS token or relative path segment.'))]"
+          },
+          "metadata": {
+            "__bicep_imported_from!": {
+              "sourceTemplate": "modules/input-validation.bicep"
+            }
+          }
+        },
         "checkedResourceId": {
           "parameters": [
             {
@@ -73,23 +90,6 @@
           "output": {
             "type": "string",
             "value": "[if(and(equals(parameters('worker'), 'python'), not(equals(parameters('os'), 'Linux'))), fail('Python Functions require Linux.'), if(contains(variables('_2.workerVersions')[parameters('worker')], parameters('version')), parameters('version'), fail(format('Invalid runtimeVersion for {0}. Select one of: {1}.', parameters('worker'), join(variables('_2.workerVersions')[parameters('worker')], ', ')))))]"
-          },
-          "metadata": {
-            "__bicep_imported_from!": {
-              "sourceTemplate": "modules/input-validation.bicep"
-            }
-          }
-        },
-        "checkedShareName": {
-          "parameters": [
-            {
-              "type": "string",
-              "name": "value"
-            }
-          ],
-          "output": {
-            "type": "string",
-            "value": "[if(and(and(and(and(and(greaterOrEquals(length(parameters('value')), 3), lessOrEquals(length(parameters('value')), 63)), empty(filter(range(0, length(parameters('value'))), lambda('i', not(contains('abcdefghijklmnopqrstuvwxyz0123456789-', substring(parameters('value'), lambdaVariables('i'), 1))))))), not(startsWith(parameters('value'), '-'))), not(endsWith(parameters('value'), '-'))), not(contains(parameters('value'), '--'))), parameters('value'), fail(format('Content share name \"{0}\" must be 3-63 lowercase letters, digits or single hyphens, starting and ending with a letter or digit. Supply contentShareName if the Function App name does not meet these rules.', parameters('value'))))]"
           },
           "metadata": {
             "__bicep_imported_from!": {
@@ -357,7 +357,7 @@
     "routeAllOutboundTraffic": {
       "type": "bool",
       "metadata": {
-        "description": "True routes application AND configuration egress through VNet integration. False still routes private content-share traffic through the VNet. No UDR/firewall is created."
+        "description": "True routes application AND configuration egress through VNet integration. No UDR/firewall is created. Verify private Blob package retrieval and host storage connectivity before using the app."
       }
     },
     "createPrivateDnsZoneGroups": {
@@ -375,7 +375,7 @@
     "deployFunctionApp": {
       "type": "bool",
       "metadata": {
-        "description": "False performs storage/vault/network preparation only. Use this first when platform-managed DNS or endpoint approvals must be completed before the Function App can mount private storage."
+        "description": "False prepares storage, the private package container, vault and endpoints only. Upload the ready-to-run ZIP package and complete DNS/approvals before creating the Function App."
       }
     },
     "privateDnsZoneResourceIds": {
@@ -388,9 +388,6 @@
           "type": "string"
         },
         "blob": {
-          "type": "string"
-        },
-        "file": {
           "type": "string"
         },
         "queue": {
@@ -411,9 +408,6 @@
           "type": "string"
         },
         "blob": {
-          "type": "string"
-        },
-        "file": {
           "type": "string"
         },
         "queue": {
@@ -460,12 +454,11 @@
         "description": "Adds a second encryption layer to new storage (recommended: true). It cannot be changed after creation. When true, a reused account must already have it enabled."
       }
     },
-    "contentShareName": {
+    "deploymentPackageBlobPath": {
       "type": "string",
-      "defaultValue": "",
-      "maxLength": 63,
+      "minLength": 1,
       "metadata": {
-        "description": "Optional Azure Files share for the app code and content. Leave blank to use the Function App name. Keep it stable: changing it points the app to a different share."
+        "description": "Private Blob path for the ready-to-run ZIP in the selected storage account, for example function-packages/app.zip. The template creates the private container, not the package. Use URL-safe letters, digits, hyphens, underscores, dots and slashes; no URL or SAS token. Upload the package before app use."
       }
     },
     "keyVaultName": {
@@ -511,21 +504,19 @@
     "storageResourceGroup": "[if(empty(variables('existingStorageId')), resourceGroup().name, variables('storageParts')[4])]",
     "storageName": "[if(not(empty(variables('existingStorageId'))), variables('storageParts')[8], if(empty(parameters('storageAccountName')), fail('Supply storageAccountName to create an account, or existingStorageAccountResourceId to reuse one.'), __bicep.checkedStorageName(parameters('storageAccountName'))))]",
     "storageSku": "[if(not(empty(variables('existingStorageId'))), '', if(empty(parameters('storageSkuName')), fail('Select storageSkuName to create a new storage account, or supply existingStorageAccountResourceId to reuse one.'), parameters('storageSkuName')))]",
-    "contentShare": "[__bicep.checkedShareName(if(empty(parameters('contentShareName')), toLower(parameters('functionAppName')), parameters('contentShareName')))]",
+    "packageBlobPath": "[__bicep.checkedPackageBlobPath(parameters('deploymentPackageBlobPath'))]",
     "storageServices": [
       "blob",
-      "file",
       "queue",
       "table"
     ],
     "storageSuffix": "[environment().suffixes.storage]",
     "deploymentSuffix": "[uniqueString(resourceGroup().id, parameters('functionAppName'))]",
-    "endpointNames": "[if(equals(length(union(map(items(parameters('privateEndpointNames')), lambda('endpoint', toLower(lambdaVariables('endpoint').value))), createArray())), 6), parameters('privateEndpointNames'), fail('All six private endpoint names must be distinct.'))]",
+    "endpointNames": "[if(equals(length(union(map(items(parameters('privateEndpointNames')), lambda('endpoint', toLower(lambdaVariables('endpoint').value))), createArray())), 5), parameters('privateEndpointNames'), fail('All five private endpoint names must be distinct.'))]",
     "zones": {
       "functionApp": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').functionApp, 'privatelink.azurewebsites.net')]",
       "keyVault": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').keyVault, 'privatelink.vaultcore.azure.net')]",
       "blob": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').blob, format('privatelink.blob.{0}', variables('storageSuffix')))]",
-      "file": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').file, format('privatelink.file.{0}', variables('storageSuffix')))]",
       "queue": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').queue, format('privatelink.queue.{0}', variables('storageSuffix')))]",
       "table": "[__bicep.zoneId(parameters('privateDnsZoneResourceIds').table, format('privatelink.table.{0}', variables('storageSuffix')))]"
     },
@@ -604,8 +595,8 @@
           "requireInfrastructureEncryption": {
             "value": "[parameters('storageRequireInfrastructureEncryption')]"
           },
-          "contentShareName": {
-            "value": "[variables('contentShare')]"
+          "deploymentPackageBlobPath": {
+            "value": "[variables('packageBlobPath')]"
           },
           "tags": {
             "value": "[parameters('tags')]"
@@ -618,7 +609,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.44.1.10279",
-              "templateHash": "13624300848417494876"
+              "templateHash": "14274445753716035259"
             }
           },
           "parameters": {
@@ -637,7 +628,7 @@
             "requireInfrastructureEncryption": {
               "type": "bool"
             },
-            "contentShareName": {
+            "deploymentPackageBlobPath": {
               "type": "string"
             },
             "tags": {
@@ -661,7 +652,7 @@
                 "allowBlobPublicAccess": false,
                 "supportsHttpsTrafficOnly": true,
                 "minimumTlsVersion": "TLS1_2",
-                "allowSharedKeyAccess": true,
+                "allowSharedKeyAccess": false,
                 "defaultToOAuthAuthentication": true,
                 "encryption": {
                   "keySource": "Microsoft.Storage",
@@ -676,11 +667,11 @@
               }
             },
             {
-              "type": "Microsoft.Storage/storageAccounts/fileServices/shares",
+              "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
               "apiVersion": "2025-06-01",
-              "name": "[format('{0}/default/{1}', parameters('name'), parameters('contentShareName'))]",
+              "name": "[format('{0}/default/{1}', parameters('name'), first(split(parameters('deploymentPackageBlobPath'), '/')))]",
               "properties": {
-                "enabledProtocols": "[if(if(not(parameters('useExisting')), true(), and(and(and(and(and(and(equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01', 'full').kind, 'StorageV2'), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').publicNetworkAccess, 'Disabled')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowBlobPublicAccess, false())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').supportsHttpsTrafficOnly, true())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').minimumTlsVersion, 'TLS1_2')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowSharedKeyAccess, true())), or(not(parameters('requireInfrastructureEncryption')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').encryption.requireInfrastructureEncryption, true())))), 'SMB', fail('Existing storage does not meet the required private Functions storage policy. No account configuration is changed.'))]"
+                "publicAccess": "[if(if(not(parameters('useExisting')), true(), and(and(and(and(and(and(equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01', 'full').kind, 'StorageV2'), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').publicNetworkAccess, 'Disabled')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowBlobPublicAccess, false())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').supportsHttpsTrafficOnly, true())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').minimumTlsVersion, 'TLS1_2')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowSharedKeyAccess, false())), or(not(parameters('requireInfrastructureEncryption')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').encryption.requireInfrastructureEncryption, true())))), 'None', fail('Existing storage does not meet the required private Functions storage policy. No account configuration is changed.'))]"
               },
               "dependsOn": [
                 "[resourceId('Microsoft.Storage/storageAccounts', parameters('name'))]"
@@ -690,15 +681,15 @@
           "outputs": {
             "resourceId": {
               "type": "string",
-              "value": "[if(if(not(parameters('useExisting')), true(), and(and(and(and(and(and(equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01', 'full').kind, 'StorageV2'), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').publicNetworkAccess, 'Disabled')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowBlobPublicAccess, false())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').supportsHttpsTrafficOnly, true())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').minimumTlsVersion, 'TLS1_2')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowSharedKeyAccess, true())), or(not(parameters('requireInfrastructureEncryption')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').encryption.requireInfrastructureEncryption, true())))), resourceId('Microsoft.Storage/storageAccounts', parameters('name')), fail('Existing storage must be StorageV2, private-only, deny anonymous blobs, require HTTPS/TLS 1.2, allow shared keys for Azure Files, and meet the requested infrastructure-encryption policy. The template does not harden existing accounts.'))]"
+              "value": "[if(if(not(parameters('useExisting')), true(), and(and(and(and(and(and(equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01', 'full').kind, 'StorageV2'), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').publicNetworkAccess, 'Disabled')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowBlobPublicAccess, false())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').supportsHttpsTrafficOnly, true())), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').minimumTlsVersion, 'TLS1_2')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').allowSharedKeyAccess, false())), or(not(parameters('requireInfrastructureEncryption')), equals(reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').encryption.requireInfrastructureEncryption, true())))), resourceId('Microsoft.Storage/storageAccounts', parameters('name')), fail('Existing storage must be StorageV2, private-only, deny anonymous blobs, require HTTPS/TLS 1.2, disable shared key access, and meet the requested infrastructure-encryption policy. The template does not harden existing accounts.'))]"
             },
             "accountName": {
               "type": "string",
               "value": "[parameters('name')]"
             },
-            "contentShareId": {
+            "deploymentPackageUrl": {
               "type": "string",
-              "value": "[resourceId('Microsoft.Storage/storageAccounts/fileServices/shares', split(format('{0}/default/{1}', parameters('name'), parameters('contentShareName')), '/')[0], split(format('{0}/default/{1}', parameters('name'), parameters('contentShareName')), '/')[1], split(format('{0}/default/{1}', parameters('name'), parameters('contentShareName')), '/')[2])]"
+              "value": "[format('{0}{1}', reference(resourceId('Microsoft.Storage/storageAccounts', parameters('name')), '2025-06-01').primaryEndpoints.blob, parameters('deploymentPackageBlobPath'))]"
             }
           }
         }
@@ -1127,8 +1118,8 @@
           "storageAccountResourceId": {
             "value": "[reference('storage').outputs.resourceId.value]"
           },
-          "contentShareName": {
-            "value": "[variables('contentShare')]"
+          "deploymentPackageUrl": {
+            "value": "[reference('storage').outputs.deploymentPackageUrl.value]"
           },
           "existingApplicationInsightsResourceId": {
             "value": "[__bicep.checkedResourceId(parameters('existingApplicationInsightsResourceId'), 'Microsoft.Insights/components')]"
@@ -1144,7 +1135,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.44.1.10279",
-              "templateHash": "5229510274215480832"
+              "templateHash": "14610933459046901671"
             }
           },
           "parameters": {
@@ -1187,7 +1178,7 @@
             "storageAccountResourceId": {
               "type": "string"
             },
-            "contentShareName": {
+            "deploymentPackageUrl": {
               "type": "string"
             },
             "existingApplicationInsightsResourceId": {
@@ -1239,8 +1230,7 @@
                 "httpsOnly": true,
                 "clientAffinityEnabled": false,
                 "outboundVnetRouting": {
-                  "allTraffic": "[parameters('routeAllOutboundTraffic')]",
-                  "contentShareTraffic": true
+                  "allTraffic": "[parameters('routeAllOutboundTraffic')]"
                 },
                 "siteConfig": {
                   "minTlsVersion": "1.2",
@@ -1255,7 +1245,7 @@
                   "netFrameworkVersion": "[if(and(not(variables('linux')), equals(parameters('workerRuntime'), 'dotnet-isolated')), format('v{0}', parameters('runtimeVersion')), null())]",
                   "javaVersion": "[if(and(not(variables('linux')), equals(parameters('workerRuntime'), 'java')), parameters('runtimeVersion'), null())]",
                   "powerShellVersion": "[if(and(not(variables('linux')), equals(parameters('workerRuntime'), 'powershell')), parameters('runtimeVersion'), null())]",
-                  "appSettings": "[concat(createArray(createObject('name', 'FUNCTIONS_EXTENSION_VERSION', 'value', '~4'), createObject('name', 'FUNCTIONS_WORKER_RUNTIME', 'value', parameters('workerRuntime')), createObject('name', 'AzureWebJobsStorage__credential', 'value', 'managedidentity'), createObject('name', 'AzureWebJobsStorage__blobServiceUri', 'value', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('storageParts')[2], variables('storageParts')[4]), 'Microsoft.Storage/storageAccounts', variables('storageParts')[8]), '2025-06-01').primaryEndpoints.blob), createObject('name', 'AzureWebJobsStorage__queueServiceUri', 'value', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('storageParts')[2], variables('storageParts')[4]), 'Microsoft.Storage/storageAccounts', variables('storageParts')[8]), '2025-06-01').primaryEndpoints.queue), createObject('name', 'AzureWebJobsStorage__tableServiceUri', 'value', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('storageParts')[2], variables('storageParts')[4]), 'Microsoft.Storage/storageAccounts', variables('storageParts')[8]), '2025-06-01').primaryEndpoints.table), createObject('name', 'WEBSITE_CONTENTSHARE', 'value', parameters('contentShareName')), createObject('name', 'WEBSITE_CONTENTAZUREFILECONNECTIONSTRING', 'value', format('DefaultEndpointsProtocol=https;AccountName={0};AccountKey={1};EndpointSuffix={2}', variables('storageParts')[8], listKeys(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('storageParts')[2], variables('storageParts')[4]), 'Microsoft.Storage/storageAccounts', variables('storageParts')[8]), '2025-06-01').keys[0].value, environment().suffixes.storage))), if(and(not(variables('linux')), equals(parameters('workerRuntime'), 'node')), createArray(createObject('name', 'WEBSITE_NODE_DEFAULT_VERSION', 'value', format('~{0}', parameters('runtimeVersion')))), createArray()), if(equals(parameters('workerRuntime'), 'powershell'), createArray(createObject('name', 'FUNCTIONS_WORKER_RUNTIME_VERSION', 'value', format('~{0}', parameters('runtimeVersion')))), createArray()), if(not(empty(parameters('existingApplicationInsightsResourceId'))), createArray(createObject('name', 'APPLICATIONINSIGHTS_CONNECTION_STRING', 'value', if(and(and(not(empty(reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('insightsParts')[2], variables('insightsParts')[4]), 'Microsoft.Insights/components', variables('insightsParts')[8]), '2020-02-02').WorkspaceResourceId)), equals(reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('insightsParts')[2], variables('insightsParts')[4]), 'Microsoft.Insights/components', variables('insightsParts')[8]), '2020-02-02').publicNetworkAccessForIngestion, 'Disabled')), equals(reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('insightsParts')[2], variables('insightsParts')[4]), 'Microsoft.Insights/components', variables('insightsParts')[8]), '2020-02-02').publicNetworkAccessForQuery, 'Disabled')), reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('insightsParts')[2], variables('insightsParts')[4]), 'Microsoft.Insights/components', variables('insightsParts')[8]), '2020-02-02').ConnectionString, fail('Existing Application Insights must be workspace-based with public ingestion/query disabled and a working central AMPLS private path.')))), createArray()))]"
+                  "appSettings": "[concat(createArray(createObject('name', 'FUNCTIONS_EXTENSION_VERSION', 'value', '~4'), createObject('name', 'FUNCTIONS_WORKER_RUNTIME', 'value', parameters('workerRuntime')), createObject('name', 'AzureWebJobsStorage__credential', 'value', 'managedidentity'), createObject('name', 'AzureWebJobsStorage__blobServiceUri', 'value', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('storageParts')[2], variables('storageParts')[4]), 'Microsoft.Storage/storageAccounts', variables('storageParts')[8]), '2025-06-01').primaryEndpoints.blob), createObject('name', 'AzureWebJobsStorage__queueServiceUri', 'value', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('storageParts')[2], variables('storageParts')[4]), 'Microsoft.Storage/storageAccounts', variables('storageParts')[8]), '2025-06-01').primaryEndpoints.queue), createObject('name', 'AzureWebJobsStorage__tableServiceUri', 'value', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('storageParts')[2], variables('storageParts')[4]), 'Microsoft.Storage/storageAccounts', variables('storageParts')[8]), '2025-06-01').primaryEndpoints.table), createObject('name', 'WEBSITE_RUN_FROM_PACKAGE', 'value', parameters('deploymentPackageUrl')), createObject('name', 'WEBSITE_RUN_FROM_PACKAGE_BLOB_MI_RESOURCE_ID', 'value', 'SystemAssigned')), if(and(not(variables('linux')), equals(parameters('workerRuntime'), 'node')), createArray(createObject('name', 'WEBSITE_NODE_DEFAULT_VERSION', 'value', format('~{0}', parameters('runtimeVersion')))), createArray()), if(equals(parameters('workerRuntime'), 'powershell'), createArray(createObject('name', 'FUNCTIONS_WORKER_RUNTIME_VERSION', 'value', format('~{0}', parameters('runtimeVersion')))), createArray()), if(not(empty(parameters('existingApplicationInsightsResourceId'))), createArray(createObject('name', 'APPLICATIONINSIGHTS_CONNECTION_STRING', 'value', if(and(and(not(empty(reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('insightsParts')[2], variables('insightsParts')[4]), 'Microsoft.Insights/components', variables('insightsParts')[8]), '2020-02-02').WorkspaceResourceId)), equals(reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('insightsParts')[2], variables('insightsParts')[4]), 'Microsoft.Insights/components', variables('insightsParts')[8]), '2020-02-02').publicNetworkAccessForIngestion, 'Disabled')), equals(reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('insightsParts')[2], variables('insightsParts')[4]), 'Microsoft.Insights/components', variables('insightsParts')[8]), '2020-02-02').publicNetworkAccessForQuery, 'Disabled')), reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('insightsParts')[2], variables('insightsParts')[4]), 'Microsoft.Insights/components', variables('insightsParts')[8]), '2020-02-02').ConnectionString, fail('Existing Application Insights must be workspace-based with public ingestion/query disabled and a working central AMPLS private path.')))), createArray()))]"
                 }
               },
               "dependsOn": [
@@ -1617,9 +1607,9 @@
         "input": "[reference(format('storageEndpoints[{0}]', copyIndex())).outputs.resourceId.value]"
       }
     },
-    "contentShareResourceId": {
+    "deploymentPackageUrl": {
       "type": "string",
-      "value": "[reference('storage').outputs.contentShareId.value]"
+      "value": "[reference('storage').outputs.deploymentPackageUrl.value]"
     }
   }
 }
