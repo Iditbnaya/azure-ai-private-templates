@@ -129,6 +129,10 @@ var integrationId = subnetId(integrationSubnetResourceId)
 var endpointSubnetId = subnetId(privateEndpointSubnetResourceId)
 var integrationParts = split(integrationId, '/')
 var endpointParts = split(endpointSubnetId, '/')
+var vnetResourceIds = union(
+  [toLower(join(take(integrationParts, 9), '/'))],
+  [toLower(join(take(endpointParts, 9), '/'))]
+)
 var existingStorageId = checkedResourceId(existingStorageAccountResourceId, 'Microsoft.Storage/storageAccounts')
 var storageParts = split(existingStorageId, '/')
 var storageSubscription = empty(existingStorageId) ? subscription().subscriptionId : storageParts[2]
@@ -153,20 +157,19 @@ var zones = {
   table: zoneId(privateDnsZoneResourceIds.table, 'privatelink.table.${storageSuffix}')
 }
 
-resource integrationVnet 'Microsoft.Network/virtualNetworks@2025-03-01' existing = {
-  name: integrationParts[8]
-  scope: resourceGroup(integrationParts[2], integrationParts[4])
-}
+resource vnets 'Microsoft.Network/virtualNetworks@2025-03-01' existing = [
+  for vnetResourceId in vnetResourceIds: {
+    name: split(vnetResourceId, '/')[8]
+    scope: resourceGroup(split(vnetResourceId, '/')[2], split(vnetResourceId, '/')[4])
+  }
+]
 resource integrationSubnet 'Microsoft.Network/virtualNetworks/subnets@2025-03-01' existing = {
-  parent: integrationVnet
+  parent: vnets[0]
   name: integrationParts[10]
 }
-resource endpointVnet 'Microsoft.Network/virtualNetworks@2025-03-01' existing = {
-  name: endpointParts[8]
-  scope: resourceGroup(endpointParts[2], endpointParts[4])
-}
 
-var validatedIntegrationId = toLower(integrationId) != toLower(endpointSubnetId) && toLower(integrationVnet.location) == toLower(location) && contains(
+var endpointLocation = vnets[length(vnetResourceIds) - 1].location
+var validatedIntegrationId = toLower(integrationId) != toLower(endpointSubnetId) && toLower(vnets[0].location) == toLower(location) && contains(
     map(integrationSubnet.properties.delegations ?? [], delegation => delegation.properties.serviceName),
     'Microsoft.Web/serverFarms'
   )
@@ -193,7 +196,7 @@ module storageEndpoints './modules/private-endpoint.bicep' = [
     scope: resourceGroup(endpointParts[2], privateEndpointResourceGroupName)
     params: {
       name: checkedResourceName(endpointNames[service], 'privateEndpointNames.${service}')
-      location: endpointVnet.location
+      location: endpointLocation
       subnetResourceId: endpointSubnetId
       targetResourceId: storage.outputs.resourceId
       groupId: service
@@ -220,7 +223,7 @@ module vaultEndpoint './modules/private-endpoint.bicep' = {
   scope: resourceGroup(endpointParts[2], privateEndpointResourceGroupName)
   params: {
     name: checkedResourceName(endpointNames.keyVault, 'privateEndpointNames.keyVault')
-    location: endpointVnet.location
+    location: endpointLocation
     subnetResourceId: endpointSubnetId
     targetResourceId: vault.outputs.resourceId
     groupId: 'vault'
@@ -262,7 +265,7 @@ module functionEndpoint './modules/private-endpoint.bicep' = if (deployFunctionA
   scope: resourceGroup(endpointParts[2], privateEndpointResourceGroupName)
   params: {
     name: checkedResourceName(endpointNames.functionApp, 'privateEndpointNames.functionApp')
-    location: endpointVnet.location
+    location: endpointLocation
     subnetResourceId: endpointSubnetId
     targetResourceId: functionApp!.outputs.resourceId
     groupId: 'sites'

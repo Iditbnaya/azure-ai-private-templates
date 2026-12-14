@@ -6,7 +6,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.44.1.10279",
-      "templateHash": "5816880993628033556"
+      "templateHash": "10559378939004263204"
     }
   },
   "functions": [
@@ -504,6 +504,7 @@
     "endpointSubnetId": "[__bicep.subnetId(parameters('privateEndpointSubnetResourceId'))]",
     "integrationParts": "[split(variables('integrationId'), '/')]",
     "endpointParts": "[split(variables('endpointSubnetId'), '/')]",
+    "vnetResourceIds": "[union(createArray(toLower(join(take(variables('integrationParts'), 9), '/'))), createArray(toLower(join(take(variables('endpointParts'), 9), '/'))))]",
     "existingStorageId": "[__bicep.checkedResourceId(parameters('existingStorageAccountResourceId'), 'Microsoft.Storage/storageAccounts')]",
     "storageParts": "[split(variables('existingStorageId'), '/')]",
     "storageSubscription": "[if(empty(variables('existingStorageId')), subscription().subscriptionId, variables('storageParts')[2])]",
@@ -556,29 +557,25 @@
     }
   },
   "resources": {
-    "integrationVnet": {
+    "vnets": {
+      "copy": {
+        "name": "vnets",
+        "count": "[length(variables('vnetResourceIds'))]"
+      },
       "existing": true,
       "type": "Microsoft.Network/virtualNetworks",
       "apiVersion": "2025-03-01",
-      "subscriptionId": "[variables('integrationParts')[2]]",
-      "resourceGroup": "[variables('integrationParts')[4]]",
-      "name": "[variables('integrationParts')[8]]"
+      "subscriptionId": "[split(variables('vnetResourceIds')[copyIndex()], '/')[2]]",
+      "resourceGroup": "[split(variables('vnetResourceIds')[copyIndex()], '/')[4]]",
+      "name": "[split(variables('vnetResourceIds')[copyIndex()], '/')[8]]"
     },
     "integrationSubnet": {
       "existing": true,
       "type": "Microsoft.Network/virtualNetworks/subnets",
       "apiVersion": "2025-03-01",
-      "subscriptionId": "[variables('integrationParts')[2]]",
-      "resourceGroup": "[variables('integrationParts')[4]]",
-      "name": "[format('{0}/{1}', variables('integrationParts')[8], variables('integrationParts')[10])]"
-    },
-    "endpointVnet": {
-      "existing": true,
-      "type": "Microsoft.Network/virtualNetworks",
-      "apiVersion": "2025-03-01",
-      "subscriptionId": "[variables('endpointParts')[2]]",
-      "resourceGroup": "[variables('endpointParts')[4]]",
-      "name": "[variables('endpointParts')[8]]"
+      "subscriptionId": "[split(variables('vnetResourceIds')[0], '/')[2]]",
+      "resourceGroup": "[split(variables('vnetResourceIds')[0], '/')[4]]",
+      "name": "[format('{0}/{1}', split(variables('vnetResourceIds')[0], '/')[8], variables('integrationParts')[10])]"
     },
     "storage": {
       "type": "Microsoft.Resources/deployments",
@@ -727,7 +724,7 @@
             "value": "[__bicep.checkedResourceName(variables('endpointNames')[variables('storageServices')[copyIndex()]], format('privateEndpointNames.{0}', variables('storageServices')[copyIndex()]))]"
           },
           "location": {
-            "value": "[reference('endpointVnet', '2025-03-01', 'full').location]"
+            "value": "[reference(format('vnets[{0}]', sub(length(variables('vnetResourceIds')), 1)), '2025-03-01', 'full').location]"
           },
           "subnetResourceId": {
             "value": "[variables('endpointSubnetId')]"
@@ -846,8 +843,8 @@
         }
       },
       "dependsOn": [
-        "endpointVnet",
-        "storage"
+        "storage",
+        "[format('vnets[{0}]', sub(length(variables('vnetResourceIds')), 1))]"
       ]
     },
     "vault": {
@@ -959,7 +956,7 @@
             "value": "[__bicep.checkedResourceName(variables('endpointNames').keyVault, 'privateEndpointNames.keyVault')]"
           },
           "location": {
-            "value": "[reference('endpointVnet', '2025-03-01', 'full').location]"
+            "value": "[reference(format('vnets[{0}]', sub(length(variables('vnetResourceIds')), 1)), '2025-03-01', 'full').location]"
           },
           "subnetResourceId": {
             "value": "[variables('endpointSubnetId')]"
@@ -1078,8 +1075,8 @@
         }
       },
       "dependsOn": [
-        "endpointVnet",
-        "vault"
+        "vault",
+        "[format('vnets[{0}]', sub(length(variables('vnetResourceIds')), 1))]"
       ]
     },
     "functionApp": {
@@ -1123,7 +1120,7 @@
           "zoneRedundant": {
             "value": "[parameters('zoneRedundant')]"
           },
-          "integrationSubnetResourceId": "[if(and(and(not(equals(toLower(variables('integrationId')), toLower(variables('endpointSubnetId')))), equals(toLower(reference('integrationVnet', '2025-03-01', 'full').location), toLower(parameters('location')))), contains(map(coalesce(reference('integrationSubnet').delegations, createArray()), lambda('delegation', lambdaVariables('delegation').properties.serviceName)), 'Microsoft.Web/serverFarms')), createObject('value', variables('integrationId')), createObject('value', fail('Use distinct integration/PE subnets. The integration VNet must match the app region and the integration subnet must already delegate to Microsoft.Web/serverFarms.')))]",
+          "integrationSubnetResourceId": "[if(and(and(not(equals(toLower(variables('integrationId')), toLower(variables('endpointSubnetId')))), equals(toLower(reference(format('vnets[{0}]', 0), '2025-03-01', 'full').location), toLower(parameters('location')))), contains(map(coalesce(reference('integrationSubnet').delegations, createArray()), lambda('delegation', lambdaVariables('delegation').properties.serviceName)), 'Microsoft.Web/serverFarms')), createObject('value', variables('integrationId')), createObject('value', fail('Use distinct integration/PE subnets. The integration VNet must match the app region and the integration subnet must already delegate to Microsoft.Web/serverFarms.')))]",
           "routeAllOutboundTraffic": {
             "value": "[parameters('routeAllOutboundTraffic')]"
           },
@@ -1306,10 +1303,10 @@
       },
       "dependsOn": [
         "integrationSubnet",
-        "integrationVnet",
         "storage",
         "storageEndpoints",
-        "vaultEndpoint"
+        "vaultEndpoint",
+        "[format('vnets[{0}]', 0)]"
       ]
     },
     "functionEndpoint": {
@@ -1329,7 +1326,7 @@
             "value": "[__bicep.checkedResourceName(variables('endpointNames').functionApp, 'privateEndpointNames.functionApp')]"
           },
           "location": {
-            "value": "[reference('endpointVnet', '2025-03-01', 'full').location]"
+            "value": "[reference(format('vnets[{0}]', sub(length(variables('vnetResourceIds')), 1)), '2025-03-01', 'full').location]"
           },
           "subnetResourceId": {
             "value": "[variables('endpointSubnetId')]"
@@ -1448,8 +1445,8 @@
         }
       },
       "dependsOn": [
-        "endpointVnet",
-        "functionApp"
+        "functionApp",
+        "[format('vnets[{0}]', sub(length(variables('vnetResourceIds')), 1))]"
       ]
     },
     "storageRoles": {

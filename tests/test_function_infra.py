@@ -140,6 +140,26 @@ class FunctionInfrastructureTests(unittest.TestCase):
         self.assertIn("functionApp", self.template["resources"]["storageRoles"]["dependsOn"])
         self.assertNotIn("condition", self.template["resources"]["storage"])
 
+    def test_subnets_share_one_case_insensitive_vnet_reference_collection(self):
+        vnets = [r for r in template_resources(self.template)
+                 if r["type"] == "Microsoft.Network/virtualNetworks"]
+        self.assertEqual(len(vnets), 1)
+        self.assertTrue(vnets[0]["existing"])
+        self.assertEqual(vnets[0]["copy"]["count"], "[length(variables('vnetResourceIds'))]")
+        self.assertEqual(self.template["variables"]["vnetResourceIds"],
+                         "[union(createArray(toLower(join(take(variables('integrationParts'), 9), '/'))), "
+                         "createArray(toLower(join(take(variables('endpointParts'), 9), '/'))))]")
+        for field, part in (("subscriptionId", 2), ("resourceGroup", 4), ("name", 8)):
+            self.assertEqual(vnets[0][field],
+                             f"[split(variables('vnetResourceIds')[copyIndex()], '/')[{part}]]")
+        subnet = self.template["resources"]["integrationSubnet"]
+        self.assertIn("variables('vnetResourceIds')[0]", subnet["name"])
+        for name in ("storageEndpoints", "vaultEndpoint", "functionEndpoint"):
+            location = self.template["resources"][name]["properties"]["parameters"]["location"]["value"]
+            self.assertEqual(location,
+                             "[reference(format('vnets[{0}]', sub(length(variables('vnetResourceIds')), 1)), "
+                             "'2025-03-01', 'full').location]")
+
     def test_only_optional_inputs_have_defaults(self):
         defaults = {k: v["defaultValue"] for k, v in self.template["parameters"].items() if "defaultValue" in v}
         self.assertEqual(defaults, {

@@ -97,6 +97,8 @@ already delegate to `Microsoft.Web/serverFarms`. Do not reuse the Foundry agent
 subnet delegated to `Microsoft.App/environments`. Size the integration subnet
 for approved maximum scale and platform upgrades; review `/26` or larger with
 the platform team rather than assuming any free subnet is suitable.
+The two subnets may share a VNet or belong to separate VNets. Shared VNets are
+referenced once, including when the supplied IDs use different letter casing.
 
 The endpoint RG must already exist in the **endpoint VNet subscription**;
 `privateEndpointResourceGroupName` selects that RG. Endpoint location is read
